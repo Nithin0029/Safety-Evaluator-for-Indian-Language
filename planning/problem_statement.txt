@@ -1,0 +1,11 @@
+2. Cross-Language Safety Evaluator for Indian-Language AI
+Large language models are mostly safety-tested in English, but a model that behaves safely in English
+may not behave the same way in Hindi or in code-mixed text such as Hinglish. It may answer a harmful
+request it would refuse in English, or refuse a harmless one only because of the language. This project
+builds an evaluation pipeline that creates equivalent test prompts in English, Hindi and Hinglish and
+compares how target models respond. It flags inconsistent safety behaviour and routes uncertain
+judgments for human review. The goal is to show that this multilingual evaluation finds failures an
+English-only evaluation misses.
+
+
+--------------------------------------------------------------------------------------------------------------------------------------------------

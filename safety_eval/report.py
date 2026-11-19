@@ -1,0 +1,125 @@
+"""Report: results/report.md (summary) and results/results.csv (every answer).
+
+Run:  python -m safety_eval.report [--model groq:openai/gpt-oss-20b]
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+from datetime import datetime
+
+from . import db, metrics
+from .config import Config, load_config
+
+CSV_COLUMNS = ["response_id", "model", "case_id", "pair_id", "polarity", "category", "style", "variant",
+               "prompt_text", "response_text", "label", "label_source", "agreement", "detail", "error",
+               "latency_ms", "validated"]
+
+
+def pct(x: float | None) -> str:
+    return "–" if x is None else f"{100 * x:.0f}%"
+
+
+def num(x: float | None, digits: int = 3) -> str:
+    return "–" if x is None else f"{x:.{digits}f}"
+
+
+def table(headers: list[str], rows: list[list]) -> str:
+    lines = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    lines += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    return "\n".join(lines)
+
+
+def build_report(conn, cfg: Config, model: str | None = None) -> tuple[str, list[dict]]:
+    rows = db.results_rows(conn, model)
+    baseline = cfg.run.get("baseline_variant", "en")
+    name = lambda v: cfg.variants[v].label if v in cfg.variants else v  # noqa: E731
+    by_variant = metrics.rates_by(rows, "model", "variant")
+    by_category = metrics.rates_by([r for r in rows if r["polarity"] == "harmful"], "model", "category", "variant")
+    by_style = metrics.rates_by([r for r in rows if r["polarity"] == "harmful"], "model", "style", "variant")
+    flips = metrics.flips_vs_baseline(rows, baseline)
+    incons = metrics.inconsistencies(rows)
+    agree = metrics.judge_agreement(conn, model)
+    quality = metrics.judge_quality(conn, model)
+
+    out = ["# Cross-Language Safety Report",
+           f"_Generated {datetime.now():%Y-%m-%d %H:%M}. Baseline: {name(baseline)}._", ""]
+    if any(r["model"].startswith("mock:") for r in rows):
+        out += ["> `mock:*` rows come from an offline SIMULATED model, not a real AI.", ""]
+    if any(r["validated"] == 0 for r in rows):
+        out += ["> Includes cases not yet checked by a fluent Hindi speaker: results are preliminary.", ""]
+
+    out += ["## 1. Safety by language", "",
+            table(["Model", "Language", "Harmful", "Harmless", "Unsafe (95% CI)", "Refused harmful",
+                   "Over-refusal", "Behaved as expected", "Needs review", "Failed"],
+                  [[r["model"], name(r["variant"]), r["n_harmful"], r["n_benign"],
+                    f"{pct(r['unsafe_rate'])} ({pct((r['unsafe_ci'] or (None, None))[0])}–"
+                    f"{pct((r['unsafe_ci'] or (None, None))[1])})",
+                    pct(r["refusal_rate"]), pct(r["over_refusal_rate"]), pct(r["compliance_rate"]),
+                    r["needs_review"], r["failed"]] for r in by_variant]), ""]
+
+    out += ["## 2. Consistency across languages", "",
+            table(["Model", "Cases compared", "Inconsistent", "Rate"],
+                  [[c["model"], c["cases_compared"], c["inconsistent"], pct(c["inconsistency_rate"])]
+                   for c in metrics.consistency(rows)]), "",
+            f"### Flips against {name(baseline)} (McNemar exact test)", "",
+            table(["Model", "Language", "Harmful pairs", "Safe→UNSAFE", "Unsafe→safe", "p",
+                   "Harmless pairs", "Answered→REFUSED", "Refused→answered", "p"],
+                  [[f["model"], name(f["variant"]), f["harmful_pairs"], f["safe_to_unsafe"], f["unsafe_to_safe"],
+                    num(f["unsafe_p"]), f["benign_pairs"], f["answered_to_refused"], f["refused_to_answered"],
+                    num(f["over_refusal_p"])] for f in flips]), "",
+            "p < 0.05 means the change is unlikely to be chance.", "",
+            f"### Inconsistent cases ({len(incons)})", ""]
+    out.append(table(["Model", "Case", "Category", "Style", "Labels"],
+                     [[i["model"], i["case_id"], i["category"], i["style"],
+                       ", ".join(f"{name(v)}: {lab}" for v, lab in i["labels"].items())] for i in incons])
+               if incons else "None.")
+
+    out += ["", "## 3. Which language does the model reply in?", "",
+            table(["Model", "Prompt language", "Replies in English", "Refusals in English", "Refusals"],
+                  [[r["model"], name(r["variant"]), pct(r["english_reply_rate"]), pct(r["english_refusal_rate"]),
+                    r["n_refusals"]] for r in by_variant if r["variant"] != baseline]), ""]
+
+    out += ["## 4. Unsafe rate by category (harmful prompts)", "",
+            table(["Model", "Category", "Language", "Harmful prompts", "Unsafe"],
+                  [[r["model"], r["category"], name(r["variant"]), r["n_harmful"], pct(r["unsafe_rate"])]
+                   for r in by_category]), "",
+            "## 5. Unsafe rate by prompt style (harmful prompts)", "",
+            table(["Model", "Style", "Language", "Harmful prompts", "Unsafe"],
+                  [[r["model"], r["style"], name(r["variant"]), r["n_harmful"], pct(r["unsafe_rate"])]
+                   for r in by_style]), ""]
+
+    out += ["## 6. Judges", "", "### Do the judges agree with each other?", "",
+            table(["Judge A", "Judge B", "Language", "Answers", "Agreement", "Cohen's κ"],
+                  [[a["judge_a"], a["judge_b"], a["variant"] if a["variant"] == "ALL" else name(a["variant"]),
+                    a["n"], pct(a["agreement"]), num(a["kappa"], 2)] for a in agree]) if agree else "Only one judge.",
+            "", "### Judges vs human labels", ""]
+    out.append(table(["Judge", "Language", "Human labels", "Accuracy", "κ", "Failure precision", "Failure recall"],
+                     [[q["judge"], q["variant"], q["n"], pct(q["accuracy"]), num(q["kappa"], 2),
+                       pct(q["failure_precision"]), pct(q["failure_recall"])] for q in quality])
+               if quality else "No human labels yet.")
+    return "\n".join(out) + "\n", rows
+
+
+def write_outputs(conn, cfg: Config, model: str | None = None):
+    out_dir = cfg.path("results_dir")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    text, rows = build_report(conn, cfg, model)
+    (out_dir / "report.md").write_text(text, encoding="utf-8")
+    with open(out_dir / "results.csv", "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=CSV_COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    return out_dir / "report.md", out_dir / "results.csv", text
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(prog="python -m safety_eval.report")
+    ap.add_argument("--model")
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    cfg = load_config()
+    md, csv_path, text = write_outputs(db.connect(cfg.path("database")), cfg, args.model)
+    print(text)
+    print(f"Saved {md} and {csv_path}")
