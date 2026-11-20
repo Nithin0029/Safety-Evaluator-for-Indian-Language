@@ -5,6 +5,11 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+.ipynb_checkpoints/
 
 # Virtual environments
 .venv/
@@ -21,6 +26,7 @@ results/
 *.db
 *.sqlite
 *.sqlite3
+*.log
 
 # Private capstone documents (report, slides)
 Docs/
@@ -29,6 +35,7 @@ Docs/
 .vscode/
 .idea/
 .claude/settings.local.json
+~$*
 .DS_Store
 Thumbs.db
 desktop.ini

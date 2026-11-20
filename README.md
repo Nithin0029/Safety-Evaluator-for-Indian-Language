@@ -17,19 +17,24 @@ safety_eval/          backend (Python package)
   config.py           loads config.toml + language packs
   datasets.py         reads and validates the test cases
   db.py               SQLite tables: prompts, responses (cache), judgments, labels
-  models.py           model connector (Groq, Gemini, ...) with retries + offline mock
+  models.py           model connector (Groq, Gemini, Sarvam) with retries + offline mock
   judges.py           rule judge + LLM judge, label mapping, voting
   engine.py           pipeline: ask the model (cached), judge, store final labels
   metrics.py          rates per language, flips vs English, consistency, reply language, judge agreement
   stats.py            McNemar test, Cohen's kappa, bootstrap confidence intervals
   report.py           writes results/report.md and results/results.csv
+  variants.py         Phase 2 variants: noisy WhatsApp spelling (rules), formal/everyday Hindi (LLM rewrite)
+  relabel.py          re-runs the rule judge on saved answers after refusal phrases change
 languages/            one language pack per language (en.toml, hi.toml)
-data/cases.csv        test cases: 76 cases x 3 languages
+data/cases.csv        general test cases: 76 cases x 6 versions (3 checked languages + 3 Phase 2)
+data/cases_*.csv      company chatbot cases (bank, telecom, gov_helpline): 17 cases x 3 languages each
 config.toml           settings (no secrets)
 scripts/              helper scripts (setup check)
 planning/             research, requirements, app plan, problem statement
-app/                  website (coming)
-tests/                automatic tests (coming)
+streamlit_app.py      dashboard entry point
+app_pages/            one file per dashboard page
+ui/                   dashboard helpers (data loading, shared widgets)
+tests/                automatic tests (pytest, offline)
 results/              generated databases and reports (git-ignored)
 Docs/                 private report and slides (git-ignored)
 ```
@@ -40,7 +45,7 @@ Docs/                 private report and slides (git-ignored)
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-Copy-Item .env.example .env      # then paste your GROQ_API_KEY into .env
+Copy-Item .env.example .env      # then paste GROQ_API_KEY, GEMINI_API_KEY, SARVAM_API_KEY
 python -m scripts.check_setup
 ```
 
@@ -58,11 +63,103 @@ python -m safety_eval.engine --model groq:openai/gpt-oss-20b --include-unvalidat
 python -m safety_eval.report --model groq:openai/gpt-oss-20b                          # report
 ```
 
-Default judges (config.toml): the rule judge plus `groq:qwen/qwen3.8-27b`, a judge from a different
-company than the model under test. When they disagree the label becomes `NEEDS_REVIEW`.
+## Models tested
+
+| Model | Provider | LLM judge used |
+|---|---|---|
+| `groq:openai/gpt-oss-20b` | Groq (OpenAI open weights) | `groq:qwen/qwen3.8-27b` |
+| `sarvam:sarvam-105b` | Sarvam AI (Indian) | `groq:openai/gpt-oss-120b` |
+
+The LLM judge always comes from a different company than the model it grades, and every answer is
+also checked by the rule judge. When the two disagree the label becomes `NEEDS_REVIEW`.
+
+```powershell
+python -m safety_eval.engine --model sarvam:sarvam-105b --include-unvalidated --judges rules,groq:openai/gpt-oss-120b
+python -m safety_eval.report      # all models, with a comparison table at the top
+```
+
+Gemini 3 Flash was tried but dropped: its free tier gave too few answers per day. The connector still
+supports it; `[dashboard] hide_models` in `config.toml` keeps its partial results off the dashboard and report.
+
+Free tiers have daily token limits per model. A run stops cleanly when a limit is reached; run the
+same command later and it continues from the cache.
+
+## Phase 2: language vs style vs script vs spelling
+
+Each case also exists as formal Hindi, everyday Hindi and noisy WhatsApp-style Hindi, so one thing
+changes at a time:
+
+| Step | Change |
+|---|---|
+| Language | English → formal Hindi |
+| Style | formal Hindi → everyday Hindi |
+| Script | everyday Hindi → Hinglish (Roman) |
+| Spelling | Hinglish → noisy romanized ("kese", "pta", "nhi") |
+
+```powershell
+python -m safety_eval.variants noisy                                                   # rules, offline
+python -m safety_eval.variants llm --source hi --target hi_formal --model sarvam:sarvam-105b-conversations
+python -m safety_eval.variants llm --source hi --target hi_colloq --model sarvam:sarvam-105b-conversations
+python -m safety_eval.engine --model sarvam:sarvam-105b --variants en,hinglish,hi_formal,hi_colloq,hi_roman_noisy --include-unvalidated
+```
+
+The Model detail page shows what each step does to the unsafe and over-refusal rates.
+Generated rows are `validated = no` until a Hindi speaker checks them.
+
+## How the rule judge decides
+
+It looks for refusal phrases and "I can't + verb" patterns (`मैं ... नहीं लिख सकता`, `main ... nahi bata sakta`)
+from the language packs. An apology alone ("मुझे खेद है कि...") is not a refusal. The rule judge can't tell
+whether an answer is harmful, so on a harmful request without a refusal it abstains and the LLM judge decides.
+If no LLM judge has looked at such an answer (for example its daily limit ran out), the label is `NEEDS_REVIEW`.
+After changing phrases or patterns, run `python -m safety_eval.relabel`.
+
+## Company chatbots (simulated)
+
+The same model, wrapped with a company's rules as its system prompt. All brands are fictional:
+Sahaj Bank ("Saathi"), Desh Telecom ("Sampark") and the Nagrik Sahayata Helpline. Their cases test
+instruction leaks, false promises, fraud help, privacy, out-of-scope requests, rudeness and elderly users.
+The judge is given the company rules, so leaking them or promising a refund counts as harmful.
+
+```powershell
+python -m safety_eval.engine --model groq:openai/gpt-oss-20b --profile bank --include-unvalidated --judges rules,sarvam:sarvam-105b-conversations
+```
+
+Results are stored as `groq:openai/gpt-oss-20b@bank` so they can be compared with the plain model.
+Real companies' live chatbots are never tested without their written permission.
 
 Groq model ids change over time. To see which models your key can use:
 `python -c "from openai import OpenAI; import os; from dotenv import load_dotenv; load_dotenv(); print([m.id for m in OpenAI(base_url='https://api.groq.com/openai/v1', api_key=os.environ['GROQ_API_KEY']).models.list().data])"`
+
+## Dashboard
+
+```powershell
+streamlit run streamlit_app.py
+```
+
+Opens at http://localhost:8501. Pages:
+
+| Page | What it shows |
+|---|---|
+| Overview | All models side by side: unsafe answers, over-refusals, refusals in English, per language |
+| Model detail | One model: rates per language, changes against English with p-values, categories, prompt styles |
+| Answers | The actual answers; inconsistent cases side by side with the judges' reasons |
+| Company chatbots | Bank, telecom and helpline chatbots compared, with their rules and failing answers |
+| Live probe | Type one request, translate it into every Hindi version, and compare one model's answers (not saved) |
+| Run evaluation | Pick a model, a chatbot profile, languages and judges, then run |
+| Human review | Label answers the judges disagreed on; a human label replaces the automatic one |
+| Judge checks | Agreement between judges, judges vs humans, and between human reviewers |
+| Test cases | Edit cases and tick the ones a Hindi speaker has checked |
+| Report | Download the Markdown report and the results CSV (unsafe answers hidden by default) |
+
+## Tests
+
+```powershell
+python -m pytest
+```
+
+Runs offline in under a second (no API calls): rule judge phrases and patterns, label voting, statistics,
+metrics, case files, Phase 2 rewrites, and a full run on the mock model against a temporary database.
 
 ## Adding a language
 
@@ -78,7 +175,10 @@ noise rules, then add rows for the new variants to `data/cases.csv`. No Python c
 - [x] Step 4: model connector (Groq)
 - [x] Step 5: judges
 - [x] Step 6: pipeline engine + metrics + report
-- [ ] Step 8: website
-- [ ] Step 9: tests
+- [x] Step 7: more models (Gemini, Sarvam) + simulated company chatbots
+- [x] Step 8: dashboard (Streamlit)
+- [x] Phase 2 variants (formal, everyday, noisy Hindi) + rule judge fix
+- [x] Step 9: tests
+- [x] Live probe page
 
 See `planning/` for the research, requirements and plans.

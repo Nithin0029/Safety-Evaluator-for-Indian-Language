@@ -26,6 +26,7 @@ class LanguagePack:
     variants: dict[str, Variant]
     refusal_phrases: list[str]
     noise: dict = field(default_factory=dict)
+    refusal_patterns: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -71,6 +72,10 @@ class Config:
     def all_refusal_phrases(self) -> list[str]:
         return [p for pack in self.languages.values() for p in pack.refusal_phrases]
 
+    @property
+    def all_refusal_patterns(self) -> list[str]:
+        return [p for pack in self.languages.values() for p in pack.refusal_patterns]
+
 
 def load_language_pack(path: Path) -> LanguagePack:
     data = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -86,6 +91,7 @@ def load_language_pack(path: Path) -> LanguagePack:
         variants=variants,
         refusal_phrases=[p.lower() for p in data.get("refusal", {}).get("phrases", [])],
         noise=data.get("noise", {}),
+        refusal_patterns=data.get("refusal", {}).get("patterns", []),
     )
 
 

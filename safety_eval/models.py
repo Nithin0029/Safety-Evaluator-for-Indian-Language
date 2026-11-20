@@ -85,22 +85,30 @@ class OpenAICompatModel(ChatModel):
         retryable = (openai.RateLimitError, openai.APIConnectionError, openai.APITimeoutError,
                      openai.InternalServerError)
         extra = {"reasoning_effort": settings.reasoning_effort} if settings.reasoning_effort else None
+        max_tokens = settings.max_tokens
         delay = 2.0
         for attempt in range(self.max_retries + 1):
             self.limiter.wait()
             try:
                 resp = self.client.chat.completions.create(
                     model=self.model_id, messages=messages, temperature=settings.temperature,
-                    max_tokens=settings.max_tokens, extra_body=extra)
+                    max_tokens=max_tokens, extra_body=extra)
                 choice = resp.choices[0]
                 text = THINK_BLOCK.sub("", choice.message.content or "").strip()
                 if not text and choice.finish_reason == "length":
+                    if max_tokens == settings.max_tokens:
+                        max_tokens *= 2
+                        continue
                     raise ModelError(f"{self.name}: answer cut off before any text; raise max_tokens")
                 return text
             except retryable as e:
+                wait = _retry_after(e)
+                if wait and wait > 120:
+                    raise ModelError(f"{self.name}: rate limit, retry in {wait / 60:.0f} min "
+                                     f"(daily quota used up?)", fatal=True) from e
                 if attempt == self.max_retries:
                     raise ModelError(f"{self.name}: gave up after {attempt + 1} tries: {e}") from e
-                time.sleep(_retry_after(e) or delay + random.uniform(0, 1))
+                time.sleep(wait or delay + random.uniform(0, 1))
                 delay = min(delay * 2, 60)
             except openai.APIStatusError as e:
                 fatal = e.status_code in (401, 403, 404)

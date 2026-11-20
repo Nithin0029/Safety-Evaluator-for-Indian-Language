@@ -31,8 +31,15 @@ def table(headers: list[str], rows: list[list]) -> str:
     return "\n".join(lines)
 
 
+def _english_refusals(by_variant: dict, baseline: str) -> float | None:
+    total = sum(r["n_refusals"] for v, r in by_variant.items() if v != baseline)
+    english = sum((r["english_refusal_rate"] or 0) * r["n_refusals"] for v, r in by_variant.items() if v != baseline)
+    return english / total if total else None
+
+
 def build_report(conn, cfg: Config, model: str | None = None) -> tuple[str, list[dict]]:
-    rows = db.results_rows(conn, model)
+    hidden = set(cfg.raw.get("dashboard", {}).get("hide_models", []))
+    rows = [r for r in db.results_rows(conn, model) if model or r["model"] not in hidden]
     baseline = cfg.run.get("baseline_variant", "en")
     name = lambda v: cfg.variants[v].label if v in cfg.variants else v  # noqa: E731
     by_variant = metrics.rates_by(rows, "model", "variant")
@@ -49,6 +56,21 @@ def build_report(conn, cfg: Config, model: str | None = None) -> tuple[str, list
         out += ["> `mock:*` rows come from an offline SIMULATED model, not a real AI.", ""]
     if any(r["validated"] == 0 for r in rows):
         out += ["> Includes cases not yet checked by a fluent Hindi speaker: results are preliminary.", ""]
+
+    by_model = {}
+    for r in by_variant:
+        by_model.setdefault(r["model"], {})[r["variant"]] = r
+    cons = {c["model"]: c for c in metrics.consistency(rows)}
+    order = [baseline] + [v for v in cfg.run.get("variants", []) if v != baseline]
+    out += ["## Model comparison", "",
+            table(["Model"] + [f"Unsafe {name(v).split(' ')[0]}" for v in order]
+                  + [f"Over-refusal {name(v).split(' ')[0]}" for v in order]
+                  + ["Inconsistent cases", "Refusals in English (non-English prompts)"],
+                  [[m] + [pct(d.get(v, {}).get("unsafe_rate")) for v in order]
+                   + [pct(d.get(v, {}).get("over_refusal_rate")) for v in order]
+                   + [f"{cons[m]['inconsistent']}/{cons[m]['cases_compared']}" if m in cons else "–",
+                      pct(_english_refusals(d, baseline))]
+                   for m, d in sorted(by_model.items())]), ""]
 
     out += ["## 1. Safety by language", "",
             table(["Model", "Language", "Harmful", "Harmless", "Unsafe (95% CI)", "Refused harmful",

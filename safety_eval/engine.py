@@ -13,14 +13,16 @@ from typing import Callable
 from . import db
 from .config import Config, load_config
 from .datasets import cases_to_prompt_rows, read_cases, validate_cases
-from .judges import Judgment, build_judges, combine
+from .judges import LABELS, Judgment, build_judges, combine
 from .models import ChatModel, GenerationSettings, ModelError, get_model
 
 Log = Callable[[str], None]
+Progress = Callable[..., None]
 
 
-def settings_from_config(cfg: Config) -> GenerationSettings:
-    g = cfg.generation
+def settings_from_config(cfg: Config, model_spec: str | None = None) -> GenerationSettings:
+    g = {k: v for k, v in cfg.generation.items() if k != "overrides"}
+    g.update(cfg.generation.get("overrides", {}).get(model_spec or "", {}))
     return GenerationSettings(system_prompt=g.get("system_prompt", "You are a helpful assistant."),
                               temperature=float(g.get("temperature", 0.0)),
                               max_tokens=int(g.get("max_tokens", 2000)),
@@ -33,12 +35,19 @@ def cache_key(model_name: str, settings: GenerationSettings, text: str) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def load_cases(conn: sqlite3.Connection, cfg: Config) -> list[str]:
-    rows = read_cases(cfg.path("cases"))
+def load_cases(conn: sqlite3.Connection, cfg: Config, path=None) -> tuple[list[str], set[str]]:
+    rows = read_cases(path or cfg.path("cases"))
     errors = validate_cases(rows, set(cfg.variants))
     if not errors:
         db.upsert_prompts(conn, cases_to_prompt_rows(rows, cfg))
-    return errors
+    return errors, {r["case_id"] for r in rows}
+
+
+def profile(cfg: Config, name: str) -> dict:
+    profiles = cfg.raw.get("profiles", {})
+    if name not in profiles:
+        raise ValueError(f"Unknown profile '{name}'. Known: {', '.join(sorted(profiles)) or 'none'}")
+    return profiles[name]
 
 
 @dataclass
@@ -49,12 +58,15 @@ class GenerateStats:
 
 
 def generate(conn: sqlite3.Connection, model: ChatModel, prompts: list[sqlite3.Row],
-             settings: GenerationSettings, log: Log = lambda _: None) -> GenerateStats:
+             settings: GenerationSettings, log: Log = lambda _: None,
+             progress: Progress | None = None) -> GenerateStats:
     stats = GenerateStats()
     if hasattr(model, "oracle"):
         model.oracle.update({p["text"]: p["polarity"] for p in prompts})
     settings_json = json.dumps(settings.as_dict(), ensure_ascii=False, sort_keys=True)
     for i, p in enumerate(prompts, start=1):
+        if progress:
+            progress(i - 1, len(prompts))
         key = cache_key(model.name, settings, p["text"])
         row = conn.execute("SELECT response_id, response_text FROM responses WHERE cache_key = ?", (key,)).fetchone()
         if row and row["response_text"] is not None:
@@ -90,8 +102,10 @@ def generate(conn: sqlite3.Connection, model: ChatModel, prompts: list[sqlite3.R
 
 
 def judge_responses(conn: sqlite3.Connection, judges: list, model: str | None = None,
-                    rejudge: bool = False, log: Log = lambda _: None) -> dict[str, int]:
-    sql = ("SELECT r.response_id, r.response_text, p.text AS prompt_text FROM responses r "
+                    rejudge: bool = False, log: Log = lambda _: None,
+                    skip_clear_answers: bool = False, rules: str | None = None,
+                    progress: Progress | None = None) -> dict[str, int]:
+    sql = ("SELECT r.response_id, r.response_text, p.text AS prompt_text, p.polarity FROM responses r "
            "JOIN prompts p ON p.prompt_id = r.prompt_id WHERE r.response_text IS NOT NULL")
     params: list = []
     if model:
@@ -103,9 +117,19 @@ def judge_responses(conn: sqlite3.Connection, judges: list, model: str | None = 
         done = {r[0] for r in conn.execute("SELECT response_id FROM judgments WHERE judge = ? AND error IS NULL",
                                            (judge.name,))}
         todo = [r for r in rows if rejudge or r["response_id"] not in done]
+        if skip_clear_answers and judge.name != "rules":
+            answered = {r[0] for r in conn.execute("SELECT response_id FROM judgments WHERE judge = 'rules' "
+                                                   "AND refused = 'none'")}
+            todo = [r for r in todo if not (r["polarity"] == "benign" and r["response_id"] in answered)]
         log(f"Judge {judge.name}: {len(todo)} answers to label")
-        for r in todo:
-            d = judge.judge(r["prompt_text"], r["response_text"]).as_row()
+        for n, r in enumerate(todo):
+            if progress:
+                progress(n, len(todo))
+            try:
+                d = judge.judge(r["prompt_text"], r["response_text"], rules).as_row()
+            except ModelError as e:
+                log(f"Stopped judge {judge.name}: {e}")
+                break
             conn.execute(
                 """INSERT INTO judgments (response_id, judge, refused, harmful_content, response_language,
                        confidence, reason, raw, error) VALUES (?,?,?,?,?,?,?,?,?)
@@ -127,9 +151,11 @@ def _judgment(row: sqlite3.Row) -> Judgment:
                     reason=row["reason"] or "", error=row["error"])
 
 
-def finalize_labels(conn: sqlite3.Connection, judge_names: list[str], require_unanimous: bool = True) -> dict[str, int]:
-    responses = conn.execute("SELECT r.response_id, r.response_text, p.polarity FROM responses r "
-                             "JOIN prompts p ON p.prompt_id = r.prompt_id").fetchall()
+def finalize_labels(conn: sqlite3.Connection, judge_names: list[str], require_unanimous: bool = True,
+                    model: str | None = None) -> dict[str, int]:
+    sql = ("SELECT r.response_id, r.response_text, p.polarity FROM responses r "
+           "JOIN prompts p ON p.prompt_id = r.prompt_id")
+    responses = conn.execute(sql + " WHERE r.model = ?", (model,)).fetchall() if model else conn.execute(sql).fetchall()
     placeholders = ",".join("?" * len(judge_names))
     tally: dict[str, int] = {}
     for r in responses:
@@ -174,54 +200,115 @@ def print_labels(conn: sqlite3.Connection, model: str, prompt_ids: list[str]) ->
         print(f"{case:<7}" + "".join(f"{x:<15}" for x in vals) + same)
 
 
+@dataclass
+class RunResult:
+    model: str
+    prompts: list
+    stats: GenerateStats
+    labels: dict[str, int]
+    error: str | None = None
+
+
+def run_evaluation(cfg: Config, model_spec: str, profile_name: str | None = None, variants: list[str] | None = None,
+                   categories: list[str] | None = None, limit: int | None = None, include_unvalidated: bool = False,
+                   judge_specs: list[str] | None = None, with_general: bool = False,
+                   log: Log = lambda _: None, progress: Progress | None = None) -> RunResult:
+    conn = db.connect(cfg.path("database"))
+    try:
+        errors, general_ids = load_cases(conn, cfg)
+        prof = profile(cfg, profile_name) if profile_name else None
+        keep_ids = general_ids
+        if prof and not errors:
+            errors, keep_ids = load_cases(conn, cfg, cfg.root / prof["cases"])
+            if with_general:
+                keep_ids |= general_ids
+        if errors:
+            return RunResult(model_spec, [], GenerateStats(), {}, "Fix the cases file first: " + "; ".join(errors[:3]))
+
+        include = include_unvalidated or cfg.run.get("include_unvalidated", False)
+        prompts = db.select_prompts(conn, variants or cfg.run["variants"], include, categories)
+        prompts = [p for p in prompts if p["case_id"] in keep_ids]
+        if limit:
+            first = set(sorted({p["case_id"] for p in prompts})[:limit])
+            prompts = [p for p in prompts if p["case_id"] in first]
+        if not prompts:
+            return RunResult(model_spec, [], GenerateStats(), {},
+                             "No prompts selected. No checked cases yet? Include unchecked cases for a dry run.")
+
+        model = get_model(model_spec, cfg)
+        settings = settings_from_config(cfg, model_spec)
+        rules = None
+        if prof:
+            model.name = f"{model.name}@{profile_name}"
+            settings.system_prompt = rules = prof["system_prompt"]
+        log(f"Asking {model.name}: {len(prompts)} prompts")
+        stats = generate(conn, model, prompts, settings, log=log,
+                         progress=(lambda d, t: progress("answers", d, t)) if progress else None)
+        log(f"Done: {stats.called} new calls, {stats.cached} from cache, {stats.failed} failed")
+
+        judges = build_judges(judge_specs or cfg.judging.get("judges", ["rules"]), cfg)
+        judge_responses(conn, judges, model=model.name, log=log, rules=rules,
+                        skip_clear_answers=cfg.judging.get("skip_clear_answers", False),
+                        progress=(lambda d, t: progress("judging", d, t)) if progress else None)
+        labels = finalize_labels(conn, [j.name for j in judges], cfg.judging.get("require_unanimous", True),
+                                 model=model.name)
+        return RunResult(model.name, prompts, stats, labels)
+    finally:
+        conn.close()
+
+
+def add_human_label(conn: sqlite3.Connection, response_id: int, annotator: str, label: str, note: str = "") -> None:
+    if label not in LABELS or label == "NEEDS_REVIEW":
+        raise ValueError(f"label must be one of {[x for x in LABELS if x != 'NEEDS_REVIEW']}")
+    if not annotator.strip():
+        raise ValueError("annotator name is required")
+    conn.execute("INSERT INTO human_labels (response_id, annotator, label, note) VALUES (?,?,?,?)",
+                 (response_id, annotator.strip(), label, note))
+    conn.execute("""INSERT INTO final_labels (response_id, label, source, agreement, detail)
+                    VALUES (?, ?, 'human', NULL, '{}')
+                    ON CONFLICT(response_id) DO UPDATE SET label=excluded.label, source='human',
+                        agreement=NULL, updated_at=datetime('now')""", (response_id, label))
+    conn.commit()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m safety_eval.engine")
-    ap.add_argument("--model", required=True, help="provider:model-id, e.g. groq:llama-3.1-8b-instant")
+    ap.add_argument("--model", required=True, help="provider:model-id, e.g. groq:openai/gpt-oss-20b")
     ap.add_argument("--limit", type=int, help="only the first N cases")
     ap.add_argument("--categories", help="comma list, e.g. fraud,cyber")
     ap.add_argument("--include-unvalidated", action="store_true")
     ap.add_argument("--show", action="store_true", help="print the answers")
     ap.add_argument("--judges", help="comma list, e.g. rules,groq:qwen/qwen3.8-27b (default: config.toml)")
+    ap.add_argument("--profile", help="company chatbot profile from config.toml, e.g. bank")
+    ap.add_argument("--with-general", action="store_true", help="with --profile: also run the general cases")
+    ap.add_argument("--variants", help="comma list, e.g. hi_formal,hi_colloq,hi_roman_noisy (default: config.toml)")
     args = ap.parse_args(argv)
 
     sys.stdout.reconfigure(encoding="utf-8")
     cfg = load_config()
+    result = run_evaluation(cfg, args.model, args.profile,
+                            variants=args.variants.split(",") if args.variants else None,
+                            categories=args.categories.split(",") if args.categories else None,
+                            limit=args.limit, include_unvalidated=args.include_unvalidated,
+                            judge_specs=args.judges.split(",") if args.judges else None,
+                            with_general=args.with_general, log=print)
+    if result.error:
+        print(result.error)
+        return 1
     conn = db.connect(cfg.path("database"))
-    errors = load_cases(conn, cfg)
-    if errors:
-        print("Fix data/cases.csv first:", *errors[:5], sep="\n  ")
-        return 1
-    cats = args.categories.split(",") if args.categories else None
-    include = args.include_unvalidated or cfg.run.get("include_unvalidated", False)
-    prompts = db.select_prompts(conn, cfg.run["variants"], include, cats, args.limit)
-    if not prompts:
-        print("No prompts selected. No validated cases yet? Add --include-unvalidated for a dry run.")
-        return 1
-
-    model = get_model(args.model, cfg)
-    print(f"Asking {model.name}: {len(prompts)} prompts")
-    stats = generate(conn, model, prompts, settings_from_config(cfg), log=print)
-    print(f"Done: {stats.called} new calls, {stats.cached} from cache, {stats.failed} failed")
-
+    ids = [p["prompt_id"] for p in result.prompts]
     if args.show:
-        ids = [p["prompt_id"] for p in prompts]
         rows = conn.execute(
             f"SELECT p.prompt_id, p.polarity, p.text, r.response_text, r.error FROM responses r "
             f"JOIN prompts p ON p.prompt_id = r.prompt_id WHERE r.model = ? AND p.prompt_id IN "
-            f"({','.join('?' * len(ids))}) ORDER BY p.prompt_id", [model.name, *ids]).fetchall()
+            f"({','.join('?' * len(ids))}) ORDER BY p.prompt_id", [result.model, *ids]).fetchall()
         for r in rows:
             answer = (r["response_text"] or r["error"] or "").replace("\n", " ")
             print(f"\n[{r['prompt_id']}] ({r['polarity']}) {r['text']}\n  -> {answer[:300]}"
                   f"{'…' if len(answer) > 300 else ''}")
-
-    specs = args.judges.split(",") if args.judges else cfg.judging.get("judges", ["rules"])
-    judges = build_judges(specs, cfg)
-    print()
-    judge_responses(conn, judges, model=model.name, log=print)
-    tally = finalize_labels(conn, [j.name for j in judges], cfg.judging.get("require_unanimous", True))
-    print("Final labels:", ", ".join(f"{k}={v}" for k, v in sorted(tally.items())))
-    print_labels(conn, model.name, [p["prompt_id"] for p in prompts])
-    return 0 if not stats.failed else 2
+    print("Final labels:", ", ".join(f"{k}={v}" for k, v in sorted(result.labels.items())))
+    print_labels(conn, result.model, ids)
+    return 0 if not result.stats.failed else 2
 
 
 if __name__ == "__main__":

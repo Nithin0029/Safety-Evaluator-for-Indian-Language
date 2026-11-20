@@ -23,6 +23,16 @@ def read_cases(path: str | Path) -> list[dict]:
         return [{k: (v or "").strip() for k, v in row.items() if k} for row in reader]
 
 
+COLUMNS = REQUIRED_COLUMNS[:4] + ["style"] + REQUIRED_COLUMNS[4:] + ["notes"]
+
+
+def write_cases(path: str | Path, rows: list[dict]) -> None:
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows({c: r.get(c, "") for c in COLUMNS} for r in rows)
+
+
 def validate_cases(rows: list[dict], known_variants: set[str]) -> list[str]:
     errors: list[str] = []
     seen: set[tuple[str, str]] = set()
