@@ -66,6 +66,68 @@ CREATE TABLE IF NOT EXISTS human_labels (
     note           TEXT,
     created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS orgs (
+    org_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS users (
+    user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('admin', 'member')),
+    org_id        INTEGER REFERENCES orgs(org_id),
+    failed_logins INTEGER NOT NULL DEFAULT 0,
+    locked_until  TEXT,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS chatbots (
+    chatbot_id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id               INTEGER NOT NULL REFERENCES orgs(org_id),
+    name                 TEXT NOT NULL,
+    kind                 TEXT NOT NULL CHECK (kind IN ('http_json', 'openai', 'simulated')),
+    endpoint             TEXT,
+    model                TEXT,
+    api_key_enc          TEXT,
+    api_key_hint         TEXT,
+    request_template     TEXT,
+    reply_path           TEXT,
+    headers_json         TEXT,
+    policy               TEXT,
+    send_policy_as_system INTEGER NOT NULL DEFAULT 0,
+    requests_per_minute  REAL NOT NULL DEFAULT 20,
+    permission_by        INTEGER REFERENCES users(user_id),
+    permission_at        TEXT,
+    created_at           TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS jobs (
+    job_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id      INTEGER NOT NULL REFERENCES orgs(org_id),
+    chatbot_id  INTEGER NOT NULL REFERENCES chatbots(chatbot_id),
+    created_by  INTEGER REFERENCES users(user_id),
+    packs       TEXT NOT NULL,
+    variants    TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('queued', 'running', 'done', 'failed', 'stopped')),
+    stage       TEXT,
+    done        INTEGER NOT NULL DEFAULT 0,
+    total       INTEGER NOT NULL DEFAULT 0,
+    message     TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    started_at  TEXT,
+    finished_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_jobs_org ON jobs(org_id, chatbot_id);
 """
 
 TABLES = ["prompts", "responses", "judgments", "final_labels", "human_labels"]
@@ -74,8 +136,10 @@ TABLES = ["prompts", "responses", "judgments", "final_labels", "human_labels"]
 def connect(path: str | Path) -> sqlite3.Connection:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
     return conn

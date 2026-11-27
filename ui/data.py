@@ -38,7 +38,7 @@ def _load() -> tuple[list[dict], list[dict]]:
     """Rows to show, and the (model, language) runs left out because they are not finished yet."""
     hidden = set(config().raw.get("dashboard", {}).get("hide_models", []))
     with closing(connect()) as conn:
-        rows = [r for r in db.results_rows(conn) if r["model"] not in hidden]
+        rows = [r for r in db.results_rows(conn) if r["model"] not in hidden and not r["model"].startswith("bot:")]
     counts = Counter((r["model"], r["variant"]) for r in rows)
     most = Counter()
     for (m, _), n in counts.items():

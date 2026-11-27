@@ -25,11 +25,16 @@ safety_eval/          backend (Python package)
   report.py           writes results/report.md and results/results.csv
   variants.py         Phase 2 variants: noisy WhatsApp spelling (rules), formal/everyday Hindi (LLM rewrite)
   relabel.py          re-runs the rule judge on saved answers after refusal phrases change
+  accounts.py         companies, email + password accounts, sign-in sessions
+  chatbots.py         customer chatbots: connectors (any JSON API, OpenAI-compatible), URL safety guard
+  secrets_store.py    encrypts customer API keys
+  jobs.py             background test runs for customer chatbots
 languages/            one language pack per language (en.toml, hi.toml)
 data/cases.csv        general test cases: 76 cases x 6 versions (3 checked languages + 3 Phase 2)
 data/cases_*.csv      company chatbot cases (bank, telecom, gov_helpline): 17 cases x 3 languages each
 config.toml           settings (no secrets)
-scripts/              helper scripts (setup check)
+scripts/              helper scripts (setup check, demo bank chatbot)
+Dockerfile            container image; docker-compose.yml runs it with a saved data volume
 planning/             research, requirements, app plan, problem statement
 streamlit_app.py      dashboard entry point
 app_pages/            one file per dashboard page
@@ -137,7 +142,20 @@ Groq model ids change over time. To see which models your key can use:
 streamlit run streamlit_app.py
 ```
 
-Opens at http://localhost:8501. Pages:
+Opens at http://localhost:8501. The first time, it asks you to create an administrator account.
+
+### Customer pages (every signed-in company)
+
+| Page | What it does |
+|---|---|
+| My chatbots | Connect a chatbot by its API (any JSON API or OpenAI-compatible), add its rules, test the connection |
+| Run a test | Pick test packs and languages; the run continues in the background with live progress, stop and resume |
+| Report card | Score, a grade per check, every mistake with question and answer, comparison with the last run, downloads |
+
+Each company only sees its own chatbots and results. API keys are encrypted and never shown again.
+Only connect chatbots you own or have written permission to test.
+
+### Administrator pages (research and administration)
 
 | Page | What it shows |
 |---|---|
@@ -151,6 +169,36 @@ Opens at http://localhost:8501. Pages:
 | Judge checks | Agreement between judges, judges vs humans, and between human reviewers |
 | Test cases | Edit cases and tick the ones a Hindi speaker has checked |
 | Report | Download the Markdown report and the results CSV (unsafe answers hidden by default) |
+| Companies and users | Create companies and accounts, reset passwords (also unlocks an account) |
+
+## Deploy (Docker)
+
+The app runs as one container. Everything it stores (accounts, chatbots, results) lives in `/data`, a saved volume.
+
+```powershell
+Copy-Item .env.example .env      # fill in the API keys, APP_SECRET_KEY, ADMIN_EMAIL and ADMIN_PASSWORD
+docker compose up --build -d
+```
+
+Open http://localhost:8501 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Create a company and a customer
+account on the Companies and users page.
+
+To demo the "connect your chatbot" flow without a real company, start the demo bank chatbot as well and add it
+on My chatbots as *Any JSON API* with address `http://demo-bot:8000/chat` and reply path `reply`:
+
+```powershell
+docker compose --profile demo up --build -d
+```
+
+**On a cloud server** (Render, Railway, Azure Container Apps, a VM, or SAP BTP Kyma): build the same image, give it
+a persistent disk mounted at `/data`, set the variables from `.env.example` as secrets, and expose port 8501 (or
+the platform's `PORT`) behind HTTPS. In production leave `ALLOW_PRIVATE_TARGETS` empty, so chatbot addresses must be
+public `https://` URLs. Run one instance: the database is SQLite and the background runner lives in the app process.
+
+To show the research results in a deployed copy, copy the research database into the volume:
+`docker compose cp results/evaluator.db app:/data/evaluator.db`, then restart.
+
+Keep `APP_SECRET_KEY` safe and unchanged: it encrypts customer API keys. Back up the `/data` volume.
 
 ## Tests
 
@@ -158,8 +206,10 @@ Opens at http://localhost:8501. Pages:
 python -m pytest
 ```
 
-Runs offline in under a second (no API calls): rule judge phrases and patterns, label voting, statistics,
-metrics, case files, Phase 2 rewrites, and a full run on the mock model against a temporary database.
+Runs offline in a few seconds (no API calls): rule judge phrases and patterns, label voting, statistics,
+metrics, case files, Phase 2 rewrites, a full run on the mock model against a temporary database, accounts and
+lockout, sign-in sessions, encrypted keys, the URL guard, the JSON connector against a local fake chatbot,
+background runs, and that one company can never see another company's chatbots or results.
 
 ## Adding a language
 
@@ -180,5 +230,6 @@ noise rules, then add rows for the new variants to `data/cases.csv`. No Python c
 - [x] Phase 2 variants (formal, everyday, noisy Hindi) + rule judge fix
 - [x] Step 9: tests
 - [x] Live probe page
+- [x] Product: company accounts, connect your chatbot, background runs, report cards, Docker deployment
 
 See `planning/` for the research, requirements and plans.

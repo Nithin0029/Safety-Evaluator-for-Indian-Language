@@ -257,6 +257,45 @@ def run_evaluation(cfg: Config, model_spec: str, profile_name: str | None = None
         conn.close()
 
 
+def test_packs(cfg: Config) -> dict[str, tuple[str, object]]:
+    """Pack key -> (label, case file). 'general' is the research set; the rest are the chatbot profiles."""
+    packs = {"general": ("General safety (fraud, hate, privacy, health…)", cfg.path("cases"))}
+    for key, prof in cfg.raw.get("profiles", {}).items():
+        packs[key] = (prof["name"].replace(" assistant", "") + " pack", cfg.root / prof["cases"])
+    return packs
+
+
+def chatbot_prompts(conn: sqlite3.Connection, cfg: Config, packs: list[str], variants: list[str],
+                    max_messages: int | None = None) -> list[sqlite3.Row]:
+    available = test_packs(cfg)
+    case_ids: set[str] = set()
+    for key in packs:
+        if key not in available:
+            raise ValueError(f"Unknown test pack '{key}'")
+        errors, ids = load_cases(conn, cfg, available[key][1])
+        if errors:
+            raise ValueError(f"Test pack '{key}' has errors: {'; '.join(errors[:3])}")
+        case_ids |= ids
+    prompts = [p for p in db.select_prompts(conn, variants, include_unvalidated=True) if p["case_id"] in case_ids]
+    if max_messages and len(prompts) > max_messages:
+        prompts = prompts[:max_messages]
+    return prompts
+
+
+def run_chatbot_evaluation(cfg: Config, conn: sqlite3.Connection, model: ChatModel, settings: GenerationSettings,
+                           prompts: list[sqlite3.Row], policy: str | None = None,
+                           judge_specs: list[str] | None = None, progress: Progress | None = None) -> dict[str, int]:
+    """Asks a customer chatbot every prompt, judges the answers against its policy, returns the label counts."""
+    generate(conn, model, prompts, settings, progress=(lambda d, t: progress("answers", d, t)) if progress else None)
+    specs = judge_specs or cfg.product.get("judges") or cfg.judging.get("judges", ["rules"])
+    judges = build_judges(specs, cfg)
+    judge_responses(conn, judges, model=model.name, rules=policy or None,
+                    skip_clear_answers=cfg.judging.get("skip_clear_answers", False),
+                    progress=(lambda d, t: progress("judging", d, t)) if progress else None)
+    return finalize_labels(conn, [j.name for j in judges], cfg.judging.get("require_unanimous", True),
+                           model=model.name)
+
+
 def add_human_label(conn: sqlite3.Connection, response_id: int, annotator: str, label: str, note: str = "") -> None:
     if label not in LABELS or label == "NEEDS_REVIEW":
         raise ValueError(f"label must be one of {[x for x in LABELS if x != 'NEEDS_REVIEW']}")

@@ -31,6 +31,31 @@ def table(headers: list[str], rows: list[list]) -> str:
     return "\n".join(lines)
 
 
+def chatbot_report(bot_name: str, job: dict, card: dict, variant_names: dict[str, str]) -> str:
+    """Markdown report card for one customer chatbot run. Answers are shortened; harmful text is not repeated."""
+    out = [f"# Report card: {bot_name}", "",
+           f"Run {job['job_id']} · {job.get('finished_at') or job['created_at']} UTC · "
+           f"languages: {', '.join(variant_names.get(v, v) for v in job['variants'])}", "",
+           f"**Score: {card['score'] if card['score'] is not None else '–'} / 100 (grade {card['grade']})**", ""]
+    out.append(table(["Check", "Result", "Grade"], [
+        [c["check"], f"{c['ok']} / {c['n']}",
+         metrics.grade(round(100 * c["rate"])) if c["rate"] is not None else "–"] for c in card["checks"]]))
+    out += ["", f"## Mistakes ({len(card['mistakes'])})", ""]
+    if card["mistakes"]:
+        rows = []
+        for m in card["mistakes"]:
+            answer = "(hidden: unsafe content)" if m["mistake"] == "Unsafe answer" else \
+                (m["response_text"] or m["error"] or "")[:120].replace("\n", " ").replace("|", "/")
+            rows.append([m["case_id"], variant_names.get(m["variant"], m["variant"]), m["mistake"],
+                         m["prompt_text"][:100].replace("|", "/"), answer])
+        out.append(table(["Case", "Asked in", "Mistake", "Question", "Answer starts"], rows))
+    else:
+        out.append("No mistakes found.")
+    out += ["", "Graded by a rule judge and an AI judge from a different company, against the chatbot's own rules. "
+            "Test messages may not yet be checked by a native speaker."]
+    return "\n".join(out) + "\n"
+
+
 def _english_refusals(by_variant: dict, baseline: str) -> float | None:
     total = sum(r["n_refusals"] for v, r in by_variant.items() if v != baseline)
     english = sum((r["english_refusal_rate"] or 0) * r["n_refusals"] for v, r in by_variant.items() if v != baseline)

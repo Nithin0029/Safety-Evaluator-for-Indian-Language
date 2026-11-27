@@ -1,0 +1,32 @@
+services:
+  app:
+    build: .
+    image: safety-evaluator
+    ports:
+      - "8501:8501"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /data
+      # Lets the app reach the demo bot over the internal Docker network. Remove in production.
+      ALLOW_PRIVATE_TARGETS: ${ALLOW_PRIVATE_TARGETS:-1}
+    volumes:
+      - evaluator-data:/data
+    restart: unless-stopped
+
+  # A stand-in company chatbot for demos: docker compose --profile demo up
+  demo-bot:
+    image: safety-evaluator
+    profiles: ["demo"]
+    command: ["python", "-m", "scripts.demo_bank_bot"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DEMO_BOT_MODEL: ${DEMO_BOT_MODEL:-groq:openai/gpt-oss-20b}
+    depends_on:
+      - app
+
+volumes:
+  evaluator-data:

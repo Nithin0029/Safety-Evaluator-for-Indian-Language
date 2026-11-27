@@ -11,3 +11,10 @@ chartCategoricalColors = ["#2b5f8e", "#c8553d", "#6a8d73", "#8e6c8a", "#d4a24c",
 
 [browser]
 gatherUsageStats = false
+
+[server]
+enableXsrfProtection = true
+maxUploadSize = 5
+
+[client]
+toolbarMode = "minimal"

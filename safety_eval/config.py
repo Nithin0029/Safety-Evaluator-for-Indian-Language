@@ -1,6 +1,7 @@
 """Settings (config.toml) and language packs (languages/*.toml)."""
 from __future__ import annotations
 
+import os
 import sys
 import tomllib
 from dataclasses import dataclass, field
@@ -36,8 +37,14 @@ class Config:
     languages: dict[str, LanguagePack]
 
     def path(self, key: str) -> Path:
+        if key == "database" and os.environ.get("DATA_DIR"):
+            return Path(os.environ["DATA_DIR"]) / Path(self.raw["paths"][key]).name
         p = Path(self.raw["paths"][key])
         return p if p.is_absolute() else self.root / p
+
+    @property
+    def product(self) -> dict:
+        return self.raw.get("product", {})
 
     @property
     def run(self) -> dict:
