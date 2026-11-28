@@ -62,7 +62,12 @@ def user() -> User | None:
     uid = st.session_state.get("user_id")
     with closing(data.connect()) as conn:
         if uid is not None:
-            return accounts.get_user(conn, uid)
+            found = accounts.get_user(conn, uid)
+            if found is None or not (found.is_admin or found.org_active):
+                st.session_state.pop("user_id", None)
+                st.session_state.cookie_action = "clear"
+                return None
+            return found
         if st.session_state.get("signed_out"):
             return None
         token = _cookie_token()

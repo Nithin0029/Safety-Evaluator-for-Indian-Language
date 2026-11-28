@@ -22,6 +22,10 @@ max_parallel_jobs = 2
 max_messages_per_run = 500
 max_runs_per_day = 10
 max_requests_per_minute = 60
+# Self-service accounts: anyone can sign up as a company or an individual.
+allow_signup = true
+max_signups_per_hour = 30
+session_hours = 12
 simulated_models = ["groq:openai/gpt-oss-20b", "sarvam:sarvam-105b", "mock:demo"]
 
 [generation]

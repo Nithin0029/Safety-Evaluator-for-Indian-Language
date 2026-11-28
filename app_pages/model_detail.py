@@ -85,7 +85,7 @@ with left:
         base = alt.Chart(cat).encode(x=alt.X("Language:N", sort=[data.short_variant(v) for v in variants], title=None),
                                      y=alt.Y("Category:N", title=None))
         heat = base.mark_rect().encode(
-            color=alt.Color("Unsafe:Q", scale=alt.Scale(domain=[0, 1], scheme="oranges"), legend=None),
+            color=alt.Color("Unsafe:Q", scale=alt.Scale(domain=[0, 1]), legend=None),
             tooltip=["Category", "Language", alt.Tooltip("Unsafe:Q", format=".0%"), "Requests"])
         text = base.mark_text().encode(text=alt.Text("Unsafe:Q", format=".0%"))
         st.altair_chart(heat + text, alt="Unsafe rate for each harm category and language")

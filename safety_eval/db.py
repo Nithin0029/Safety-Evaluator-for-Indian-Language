@@ -142,7 +142,25 @@ def connect(path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+MIGRATIONS = [
+    ("orgs", "kind", "TEXT NOT NULL DEFAULT 'company'"),
+    ("orgs", "active", "INTEGER NOT NULL DEFAULT 1"),
+    ("users", "org_role", "TEXT NOT NULL DEFAULT 'member'"),
+    ("users", "display_name", "TEXT"),
+]
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Adds columns introduced after a database was first created."""
+    for table, column, ddl in MIGRATIONS:
+        have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    conn.commit()
 
 
 def upsert_prompts(conn: sqlite3.Connection, rows: list[dict]) -> int:

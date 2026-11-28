@@ -1,13 +1,46 @@
 [theme]
 base = "light"
-primaryColor = "#2b5f8e"
-linkColor = "#2b5f8e"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f5f6f8"
-textColor = "#1f2328"
-borderColor = "#dde1e6"
+font = "'Source Sans 3':https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&display=swap"
+headingFont = "'Source Serif 4':https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600;8..60,700&display=swap"
+codeFont = "'IBM Plex Mono':https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap"
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+baseRadius = "small"
 showWidgetBorder = true
-chartCategoricalColors = ["#2b5f8e", "#c8553d", "#6a8d73", "#8e6c8a", "#d4a24c", "#5c6b73"]
+showSidebarBorder = false
+
+primaryColor = "#2e5e4e"
+linkColor = "#2e5e4e"
+backgroundColor = "#fbf9f4"
+secondaryBackgroundColor = "#f1ece2"
+textColor = "#24211c"
+borderColor = "#dcd4c5"
+codeBackgroundColor = "#f1ece2"
+codeTextColor = "#5c3d2e"
+
+redColor = "#b23a2b"
+orangeColor = "#c2702b"
+yellowColor = "#b8901f"
+greenColor = "#3d7a55"
+blueColor = "#6b7a68"
+violetColor = "#8a6a4f"
+grayColor = "#7a7368"
+
+dataframeHeaderBackgroundColor = "#ebe4d6"
+dataframeHeaderTextColor = "#3a352d"
+dataframeBorderColor = "#dcd4c5"
+
+chartCategoricalColors = ["#2e5e4e", "#c2582f", "#c9a227", "#7a5c3e", "#8c9a6b", "#a14a5a", "#6b6259"]
+chartSequentialColors = ["#fbf3e4", "#f6e2bf", "#efcb93", "#e6b06a", "#d99449", "#c97934", "#b4602a", "#984a23", "#7a381d", "#5c2916"]
+
+[theme.sidebar]
+backgroundColor = "#262420"
+secondaryBackgroundColor = "#36322b"
+textColor = "#ece5d6"
+borderColor = "#48433a"
+codeBackgroundColor = "#36322b"
+codeTextColor = "#ece5d6"
+primaryColor = "#d9a35b"
+linkColor = "#e3b877"
 
 [browser]
 gatherUsageStats = false

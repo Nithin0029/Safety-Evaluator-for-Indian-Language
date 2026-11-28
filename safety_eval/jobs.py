@@ -29,6 +29,9 @@ def run_name(chatbot_id: int, job_id: int) -> str:
 def create_job(conn: sqlite3.Connection, cfg: Config, org_id: int, chatbot_id: int, user_id: int,
                packs: list[str], variants: list[str]) -> int:
     chatbots.get_chatbot(conn, org_id, chatbot_id)
+    active = conn.execute("SELECT active FROM orgs WHERE org_id = ?", (org_id,)).fetchone()
+    if active is not None and not active[0]:
+        raise JobError("This account is disabled. Contact the service provider.")
     if not packs or not variants:
         raise JobError("Pick at least one test pack and one language.")
     if conn.execute(f"SELECT 1 FROM jobs WHERE chatbot_id = ? AND status IN {ACTIVE}", (chatbot_id,)).fetchone():
@@ -37,7 +40,7 @@ def create_job(conn: sqlite3.Connection, cfg: Config, org_id: int, chatbot_id: i
     today = conn.execute("SELECT COUNT(*) FROM jobs WHERE org_id = ? AND created_at >= datetime('now', '-1 day')",
                          (org_id,)).fetchone()[0]
     if today >= limit:
-        raise JobError(f"Your company has used its {limit} test runs for the last 24 hours.")
+        raise JobError(f"This account has used its {limit} test runs for the last 24 hours.")
     cur = conn.execute("INSERT INTO jobs (org_id, chatbot_id, created_by, packs, variants, status) "
                        "VALUES (?,?,?,?,?, 'queued')", (org_id, chatbot_id, user_id, json.dumps(packs),
                                                         json.dumps(variants)))

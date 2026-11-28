@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="232" height="36" viewBox="0 0 232 36">
+  <path d="M6 5h22a4 4 0 0 1 4 4v13a4 4 0 0 1-4 4H17l-7 6v-6H6a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z" fill="#d9a35b"/>
+  <path d="M10.5 15.5l4 4 8.5-8.5" fill="none" stroke="#262420" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="44" y="24" font-family="Georgia, 'Times New Roman', serif" font-size="19" font-weight="700" fill="#ece5d6">Safety Evaluator</text>
+</svg>

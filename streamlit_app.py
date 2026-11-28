@@ -3,7 +3,7 @@ from contextlib import closing
 import streamlit as st
 
 from safety_eval import accounts
-from ui import data, session
+from ui import brand, data, session
 
 st.set_page_config(page_title="Safety Evaluator", page_icon=":material/translate:", layout="wide")
 
@@ -13,12 +13,14 @@ user = session.user()
 session.sync_cookie()
 
 if user is None:
-    page = st.navigation([st.Page("app_pages/login.py", title="Sign in", icon=":material/login:")],
+    page = st.navigation([st.Page("app_pages/login.py", title="Sign in", icon=":material/login:", default=True),
+                          st.Page("app_pages/signup.py", title="Create account", icon=":material/person_add:")],
                          position="hidden")
-    st.title("Cross-language safety evaluator")
     page.run()
     st.stop()
 
+account = st.Page("app_pages/account.py", title="Account", icon=":material/manage_accounts:",
+                  help="Your sign-in details and password.")
 customer = [
     st.Page("app_pages/my_chatbots.py", title="My chatbots", icon=":material/smart_toy:", default=not user.is_admin,
             help="Connect your chatbots and check that the connection works."),
@@ -27,7 +29,11 @@ customer = [
     st.Page("app_pages/bot_report.py", title="Report card", icon=":material/grading:",
             help="Grades, every mistake with the question and answer, and downloads."),
 ]
-pages = {"Your chatbots": customer}
+settings = [account]
+if not user.is_admin and not user.is_individual:
+    settings.insert(0, st.Page("app_pages/team.py", title="Team", icon=":material/group:",
+                               help="Who in your company can use this account."))
+pages = {"Your chatbots": customer, "Settings": settings}
 if user.is_admin:
     pages = {
         "Research results": [
@@ -57,23 +63,29 @@ if user.is_admin:
             st.Page("app_pages/report.py", title="Research report", icon=":material/download:",
                     help="Download the Markdown report and the results CSV."),
         ],
-        "Administration": [
-            st.Page("app_pages/admin.py", title="Companies and users", icon=":material/admin_panel_settings:",
-                    help="Create companies and accounts, reset passwords."),
+        "Service provider": [
+            st.Page("app_pages/admin.py", title="Customers", icon=":material/admin_panel_settings:",
+                    help="All customer accounts: companies and individuals. Disable, enable, reset passwords."),
+            account,
         ],
     }
 
 page = st.navigation(pages, position="sidebar")
+group = next(g for g, ps in pages.items() if any(p.title == page.title for p in ps))
+HELP = {p.title: p.help for ps in pages.values() for p in ps}
+brand.style()
+brand.logo()
 
 with st.sidebar:
-    st.caption(f"Signed in as {user.email}" + (f" · {user.org_name}" if user.org_name else " · administrator"))
+    brand.sidebar_user(user.email, "Service provider" if user.is_admin else
+                       f"{user.workspace}" + ("" if user.is_individual else (" · Owner" if user.is_owner else " · Member")))
     if user.is_admin:
         with closing(data.connect()) as conn:
             orgs = accounts.list_orgs(conn)
         if orgs:
-            names = {o["org_id"]: o["name"] for o in orgs}
-            st.selectbox("Acting for company", list(names), key="acting_org", format_func=names.get,
-                         help="Customer pages show this company's chatbots.")
+            names = {o["org_id"]: accounts.org_label(o) for o in orgs}
+            st.selectbox("Viewing customer", list(names), key="acting_org", format_func=names.get,
+                         help="Customer pages show this customer's chatbots and report cards.")
         all_models = data.models()
         if all_models:
             default = "groq:openai/gpt-oss-20b"
@@ -86,5 +98,5 @@ with st.sidebar:
         session.sign_out()
         st.rerun()
 
-st.title(page.title)
+brand.page_header(page.title, HELP.get(page.title), group)
 page.run()

@@ -16,6 +16,10 @@ with closing(data.connect()) as conn:
     for j in jobs.list_jobs(conn, org):
         last.setdefault(j["chatbot_id"], j)
 
+welcome = st.session_state.pop("welcome", None)
+if welcome:
+    st.success(welcome, icon=":material/celebration:")
+
 st.caption("Connect the chatbot your customers talk to. We send it test messages the same way your app does and "
            "grade every reply. Only connect chatbots you own or have written permission to test.")
 

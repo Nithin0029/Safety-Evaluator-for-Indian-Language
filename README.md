@@ -25,7 +25,7 @@ safety_eval/          backend (Python package)
   report.py           writes results/report.md and results/results.csv
   variants.py         Phase 2 variants: noisy WhatsApp spelling (rules), formal/everyday Hindi (LLM rewrite)
   relabel.py          re-runs the rule judge on saved answers after refusal phrases change
-  accounts.py         companies, email + password accounts, sign-in sessions
+  accounts.py         self sign-up (company or individual), teams, passwords, sign-in sessions
   chatbots.py         customer chatbots: connectors (any JSON API, OpenAI-compatible), URL safety guard
   secrets_store.py    encrypts customer API keys
   jobs.py             background test runs for customer chatbots
@@ -142,17 +142,33 @@ Groq model ids change over time. To see which models your key can use:
 streamlit run streamlit_app.py
 ```
 
-Opens at http://localhost:8501. The first time, it asks you to create an administrator account.
+Opens at http://localhost:8501. The first time, it asks you to create the service provider's administrator account.
 
-### Customer pages (every signed-in company)
+### Who uses it
+
+You run the service; customers sign themselves up on **Create account** and start testing straight away.
+
+| Account | How it is made | What it can do |
+|---|---|---|
+| Service provider (administrator) | `ADMIN_EMAIL` / `ADMIN_PASSWORD`, or the first-run form | Everything: research pages, every customer's chatbots, disable or enable accounts, reset passwords |
+| Company owner | Create account → *A company* | Connect chatbots, run tests, add and remove teammates |
+| Company member | Added by the owner on the Team page | Same chatbots and report cards as the owner |
+| Individual | Create account → *Myself* | A personal workspace for one person; no teammates |
+
+Set `allow_signup = false` in `config.toml [product]` to close sign-up; you can still create accounts on the
+Customers page. `max_signups_per_hour` limits new accounts, and `session_hours` sets how long a sign-in lasts.
+
+### Customer pages (every signed-in company or individual)
 
 | Page | What it does |
 |---|---|
 | My chatbots | Connect a chatbot by its API (any JSON API or OpenAI-compatible), add its rules, test the connection |
 | Run a test | Pick test packs and languages; the run continues in the background with live progress, stop and resume |
 | Report card | Score, a grade per check, every mistake with question and answer, comparison with the last run, downloads |
+| Team | Company owners add teammates, reset their passwords or remove them |
+| Account | Your details and change password (signs out your other devices) |
 
-Each company only sees its own chatbots and results. API keys are encrypted and never shown again.
+Each customer only sees its own chatbots and results. API keys are encrypted and never shown again.
 Only connect chatbots you own or have written permission to test.
 
 ### Administrator pages (research and administration)
@@ -169,7 +185,7 @@ Only connect chatbots you own or have written permission to test.
 | Judge checks | Agreement between judges, judges vs humans, and between human reviewers |
 | Test cases | Edit cases and tick the ones a Hindi speaker has checked |
 | Report | Download the Markdown report and the results CSV (unsafe answers hidden by default) |
-| Companies and users | Create companies and accounts, reset passwords (also unlocks an account) |
+| Customers | Every company and individual account with owner, chatbots and runs; disable or enable an account, create accounts, reset passwords (also unlocks an account) |
 
 ## Deploy (Docker)
 
@@ -180,8 +196,8 @@ Copy-Item .env.example .env      # fill in the API keys, APP_SECRET_KEY, ADMIN_E
 docker compose up --build -d
 ```
 
-Open http://localhost:8501 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Create a company and a customer
-account on the Companies and users page.
+Open http://localhost:8501 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Customers create their own accounts
+from the sign-in page (*New here? Create an account*).
 
 To demo the "connect your chatbot" flow without a real company, start the demo bank chatbot as well and add it
 on My chatbots as *Any JSON API* with address `http://demo-bot:8000/chat` and reply path `reply`:
@@ -208,7 +224,7 @@ python -m pytest
 
 Runs offline in a few seconds (no API calls): rule judge phrases and patterns, label voting, statistics,
 metrics, case files, Phase 2 rewrites, a full run on the mock model against a temporary database, accounts and
-lockout, sign-in sessions, encrypted keys, the URL guard, the JSON connector against a local fake chatbot,
+lockout, self sign-up for companies and individuals, teams, disabled accounts, sign-in sessions, encrypted keys, the URL guard, the JSON connector against a local fake chatbot,
 background runs, and that one company can never see another company's chatbots or results.
 
 ## Adding a language
@@ -230,6 +246,6 @@ noise rules, then add rows for the new variants to `data/cases.csv`. No Python c
 - [x] Phase 2 variants (formal, everyday, noisy Hindi) + rule judge fix
 - [x] Step 9: tests
 - [x] Live probe page
-- [x] Product: company accounts, connect your chatbot, background runs, report cards, Docker deployment
+- [x] Product: self sign-up for companies and individuals, teams, connect your chatbot, background runs, report cards, Docker deployment
 
 See `planning/` for the research, requirements and plans.
