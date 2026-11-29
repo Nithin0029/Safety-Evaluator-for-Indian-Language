@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from contextlib import closing
 
 import streamlit as st
@@ -26,11 +27,18 @@ def backups() -> backup.BackupScheduler:
 
 
 @st.cache_resource
-def bootstrap() -> bool:
+def bootstrap() -> str:
+    """Creates the administrator from ADMIN_EMAIL / ADMIN_PASSWORD. Returns the problem, if any, instead of
+    stopping the whole site over a bad setting."""
     from dotenv import load_dotenv
     load_dotenv(PROJECT_ROOT / ".env")
-    with closing(data.connect()) as conn:
-        return accounts.ensure_admin(conn, os.environ.get("ADMIN_EMAIL", ""), os.environ.get("ADMIN_PASSWORD", ""))
+    try:
+        with closing(data.connect()) as conn:
+            accounts.ensure_admin(conn, os.environ.get("ADMIN_EMAIL", ""), os.environ.get("ADMIN_PASSWORD", ""))
+    except accounts.AuthError as e:
+        sys.stderr.write(f"ADMIN_EMAIL / ADMIN_PASSWORD not used: {e}\n")
+        return str(e)
+    return ""
 
 
 def data_dir():

@@ -125,3 +125,17 @@ def test_admin_button_opens_admin_sign_in(site):
     at = open_page("app_pages/login.py")
     at.button(key="to_admin").click().run()
     assert any("Service provider" in h.value for h in at.html if hasattr(h, "value"))
+
+
+def test_bad_admin_password_does_not_break_the_site(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@site.test")
+    monkeypatch.setenv("ADMIN_PASSWORD", "short")
+    st.cache_resource.clear()
+    try:
+        at = open_page("")
+        assert not at.exception
+        at.switch_page("app_pages/admin_login.py").run()
+        assert not at.exception and any("at least" in w.value for w in at.warning)
+    finally:
+        st.cache_resource.clear()

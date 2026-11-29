@@ -14,7 +14,10 @@ with brand.admin_shell("Sign in" if has_admin else "Create the administrator"):
         st.caption("No administrator yet. The first account made here runs the service: it sees every customer and "
                    "the research pages. On a server, set ADMIN_EMAIL and ADMIN_PASSWORD instead.")
         if os.environ.get("ADMIN_EMAIL"):
-            st.info("ADMIN_EMAIL is set on this server, so the administrator is created from it. Restart the app.")
+            problem = session.bootstrap()
+            st.warning("The administrator could not be created from ADMIN_EMAIL / ADMIN_PASSWORD on this server"
+                       + (f": {problem}" if problem else ".") + " Fix them in the server's environment settings, "
+                       "then restart the app.", icon=":material/warning:")
             st.stop()
         with st.form("first_admin"):
             email = st.text_input("Email", autocomplete="username")
