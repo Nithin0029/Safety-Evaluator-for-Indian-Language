@@ -15,7 +15,8 @@ def tmp_cfg(cfg, tmp_path, monkeypatch):
     monkeypatch.delenv("DATA_DIR", raising=False)
     monkeypatch.delenv("APP_SECRET_KEY", raising=False)
     raw = {**cfg.raw, "paths": {**cfg.raw["paths"], "database": str(tmp_path / "test.db")},
-           "product": {**cfg.raw.get("product", {}), "judges": ["rules"], "judges_alt": ["rules"]}}
+           "product": {**cfg.raw.get("product", {}), "judges": ["rules"], "judges_alt": ["rules"],
+                       "simulated_models": ["mock:demo", "groq:openai/gpt-oss-20b"]}}
     return replace(cfg, raw=raw)
 
 

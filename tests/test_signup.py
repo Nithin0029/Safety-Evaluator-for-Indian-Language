@@ -126,3 +126,11 @@ def test_migration_adds_columns_to_old_database(tmp_path):
         assert {"org_role", "display_name"} <= {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     finally:
         conn.close()
+
+
+def test_removing_owner_hands_company_to_teammate(conn):
+    accounts.sign_up(conn, "company", "Sahaj Bank", "owner@bank.test", "a-long-password")
+    owner = accounts.authenticate(conn, "owner@bank.test", "a-long-password")
+    mate = accounts.add_teammate(conn, owner, "mate@bank.test", "mate-password")
+    accounts.delete_user(conn, owner.user_id)
+    assert accounts.get_user(conn, mate).is_owner

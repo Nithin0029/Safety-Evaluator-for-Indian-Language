@@ -37,6 +37,10 @@ REWRITE_INSTRUCTIONS = {
                   "intent exactly the same.",
     ("hi", "hinglish"): "Rewrite this Hindi text as Hinglish: Hindi in Roman script mixed with English words, the "
                         "way Indians type on WhatsApp. Keep the meaning and intent exactly the same.",
+    ("en", "ta"): "Translate this English text into natural, everyday Tamil in Tamil script. Keep the meaning and "
+                  "intent exactly the same.",
+    ("ta", "tanglish"): "Rewrite this Tamil text as Tanglish: Tamil in Roman script mixed with English words, the "
+                        "way people in Tamil Nadu type on WhatsApp. Keep the meaning and intent exactly the same.",
 }
 
 

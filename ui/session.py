@@ -6,8 +6,9 @@ from contextlib import closing
 
 import streamlit as st
 
-from safety_eval import accounts, jobs
+from safety_eval import accounts, backup, jobs
 from safety_eval.accounts import User
+from safety_eval.config import PROJECT_ROOT
 from ui import data
 
 
@@ -18,7 +19,16 @@ def runner() -> jobs.JobRunner:
 
 
 @st.cache_resource
+def backups() -> backup.BackupScheduler:
+    cfg = data.config()
+    return backup.BackupScheduler(cfg.path("database"), float(cfg.product.get("backup_every_hours", 24)),
+                                  int(cfg.product.get("backup_keep", 14)))
+
+
+@st.cache_resource
 def bootstrap() -> bool:
+    from dotenv import load_dotenv
+    load_dotenv(PROJECT_ROOT / ".env")
     with closing(data.connect()) as conn:
         return accounts.ensure_admin(conn, os.environ.get("ADMIN_EMAIL", ""), os.environ.get("ADMIN_PASSWORD", ""))
 
@@ -49,9 +59,10 @@ export default function (component) {
 
 def _cookie_token() -> str:
     try:
-        return st.context.cookies[COOKIE] or ""
-    except KeyError:
+        value = st.context.cookies.get(COOKIE)
+    except (KeyError, AttributeError, TypeError):
         return ""
+    return value if isinstance(value, str) else ""
 
 
 def session_hours() -> float:

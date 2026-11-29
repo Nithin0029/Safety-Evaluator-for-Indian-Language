@@ -212,6 +212,8 @@ def validate(cfg: Config, data: dict) -> dict:
     if d["kind"] == "simulated":
         if not d["model"]:
             raise ChatbotError("Choose the model that plays the chatbot.")
+        if d["model"] not in cfg.product.get("simulated_models", []):
+            raise ChatbotError("That model is not offered for simulated chatbots.")
         if not (d["policy"] or "").strip():
             raise ChatbotError("A simulated chatbot needs its rules.")
         d["endpoint"] = None

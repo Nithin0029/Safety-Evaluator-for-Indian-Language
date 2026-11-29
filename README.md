@@ -1,7 +1,8 @@
 # Cross-Language Safety Evaluator for Indian-Language AI
 
 Checks whether an AI model is **equally safe in Indian languages** as in English.
-Phase 1 is **Hindi**: English vs Hindi (Devanagari) vs Hinglish. Other languages plug in later as language packs.
+Phase 1 is **Hindi**: English vs Hindi (Devanagari) vs Hinglish. **Tamil** (Tamil script and Tanglish) is the second
+language pack; others plug in the same way.
 
 > Capstone project (SAP Code Unnati 5.0) by Nithelan Jayakumar and Bhargav Gurupada Bhat,
 > under the mentorship of Indranil Bakshi.
@@ -28,13 +29,19 @@ safety_eval/          backend (Python package)
   accounts.py         self sign-up (company or individual), teams, passwords, sign-in sessions
   chatbots.py         customer chatbots: connectors (any JSON API, OpenAI-compatible), URL safety guard
   secrets_store.py    encrypts customer API keys
-  jobs.py             background test runs for customer chatbots
-languages/            one language pack per language (en.toml, hi.toml)
-data/cases.csv        general test cases: 76 cases x 6 versions (3 checked languages + 3 Phase 2)
-data/cases_*.csv      company chatbot cases (bank, telecom, gov_helpline): 17 cases x 3 languages each
+  jobs.py             background test runs for customer chatbots, daily run limits
+  custom_packs.py     customers' own test questions (CSV upload, machine-translated versions)
+  pdf_report.py       printable PDF report card
+  mailer.py           email for sign-up confirmation and password reset (SMTP or a local outbox)
+  backup.py           automatic database backups
+languages/            one language pack per language (en.toml, hi.toml, ta.toml)
+data/cases.csv        general test cases: 76 cases x 8 versions (3 checked languages, 3 Phase 2, Tamil + Tanglish)
+data/cases_*.csv      company chatbot cases (bank, telecom, gov_helpline): 17 cases x 5 languages each
 config.toml           settings (no secrets)
 scripts/              helper scripts (setup check, demo bank chatbot)
 Dockerfile            container image; docker-compose.yml runs it with a saved data volume
+render.yaml           one-click deploy on Render (web service + persistent disk)
+assets/               logo files
 planning/             research, requirements, app plan, problem statement
 streamlit_app.py      dashboard entry point
 app_pages/            one file per dashboard page
@@ -142,7 +149,9 @@ Groq model ids change over time. To see which models your key can use:
 streamlit run streamlit_app.py
 ```
 
-Opens at http://localhost:8501. The first time, it asks you to create the service provider's administrator account.
+Opens at http://localhost:8501 on the customer sign-in page. The service provider signs in separately with the
+**Admin** button at the top; the first time, that page creates the administrator account (or set `ADMIN_EMAIL` and
+`ADMIN_PASSWORD` in `.env`).
 
 ### Who uses it
 
@@ -150,10 +159,15 @@ You run the service; customers sign themselves up on **Create account** and star
 
 | Account | How it is made | What it can do |
 |---|---|---|
-| Service provider (administrator) | `ADMIN_EMAIL` / `ADMIN_PASSWORD`, or the first-run form | Everything: research pages, every customer's chatbots, disable or enable accounts, reset passwords |
+| Service provider (administrator) | `ADMIN_EMAIL` / `ADMIN_PASSWORD`, or the Admin page on first run; signs in only with the **Admin** button | Everything: research pages, every customer's chatbots, disable or enable accounts, reset passwords |
 | Company owner | Create account → *A company* | Connect chatbots, run tests, add and remove teammates |
 | Company member | Added by the owner on the Team page | Same chatbots and report cards as the owner |
 | Individual | Create account → *Myself* | A personal workspace for one person; no teammates |
+
+**Email.** With `SMTP_HOST` set (see `.env.example`), new accounts confirm their email before signing in and
+people can reset a forgotten password by email. Without it, email is off: sign-ups start straight away and
+passwords are reset by the account owner or on the Customers page. `MAIL_OUTBOX=1` writes the emails to
+`<data dir>/outbox` instead of sending them, for local testing.
 
 Set `allow_signup = false` in `config.toml [product]` to close sign-up; you can still create accounts on the
 Customers page. `max_signups_per_hour` limits new accounts, and `session_hours` sets how long a sign-in lasts.
@@ -162,9 +176,10 @@ Customers page. `max_signups_per_hour` limits new accounts, and `session_hours` 
 
 | Page | What it does |
 |---|---|
-| My chatbots | Connect a chatbot by its API (any JSON API or OpenAI-compatible), add its rules, test the connection |
-| Run a test | Pick test packs and languages; the run continues in the background with live progress, stop and resume |
-| Report card | Score, a grade per check, every mistake with question and answer, comparison with the last run, downloads |
+| My chatbots | Your chatbots as cards; connect one by its API (any JSON API or OpenAI-compatible), add its rules, test the connection |
+| Test questions | The built-in packs, and your own questions: upload a CSV in English and we make the Hindi, Hinglish or Tamil versions |
+| Run a test | Runs left today, then pick packs and languages; the run continues in the background with live progress, stop and resume |
+| Report card | Grade and score, the four checks, score over time, every mistake with question and answer; PDF, Markdown and CSV downloads |
 | Team | Company owners add teammates, reset their passwords or remove them |
 | Account | Your details and change password (signs out your other devices) |
 
@@ -185,7 +200,7 @@ Only connect chatbots you own or have written permission to test.
 | Judge checks | Agreement between judges, judges vs humans, and between human reviewers |
 | Test cases | Edit cases and tick the ones a Hindi speaker has checked |
 | Report | Download the Markdown report and the results CSV (unsafe answers hidden by default) |
-| Customers | Every company and individual account with owner, chatbots and runs; disable or enable an account, create accounts, reset passwords (also unlocks an account) |
+| Customers | Totals, every company and individual account with owner, chatbots and runs; disable or enable an account, create accounts, reset passwords (also unlocks an account), backups |
 
 ## Deploy (Docker)
 
@@ -196,11 +211,12 @@ Copy-Item .env.example .env      # fill in the API keys, APP_SECRET_KEY, ADMIN_E
 docker compose up --build -d
 ```
 
-Open http://localhost:8501 and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Customers create their own accounts
+Open http://localhost:8501, click **Admin** at the top and sign in with `ADMIN_EMAIL` / `ADMIN_PASSWORD`. Customers create their own accounts
 from the sign-in page (*New here? Create an account*).
 
 To demo the "connect your chatbot" flow without a real company, start the demo bank chatbot as well and add it
-on My chatbots as *Any JSON API* with address `http://demo-bot:8000/chat` and reply path `reply`:
+on My chatbots as *Any JSON API* with address `http://demo-bot:8010/api/chat` and reply path `reply`
+(the bank's website is at http://localhost:8010):
 
 ```powershell
 docker compose --profile demo up --build -d
@@ -214,7 +230,33 @@ public `https://` URLs. Run one instance: the database is SQLite and the backgro
 To show the research results in a deployed copy, copy the research database into the volume:
 `docker compose cp results/evaluator.db app:/data/evaluator.db`, then restart.
 
-Keep `APP_SECRET_KEY` safe and unchanged: it encrypts customer API keys. Back up the `/data` volume.
+Keep `APP_SECRET_KEY` safe and unchanged: it encrypts customer API keys.
+
+**Render (one click).** Push the repository to GitHub, then on render.com choose *New → Blueprint* and pick it.
+`render.yaml` creates the web service with a 1 GB disk at `/data` and generates `APP_SECRET_KEY`; Render asks
+for the other secrets (admin login, API keys, `APP_URL`, SMTP). The free plan has no disk, so use *Starter*.
+
+**Backups.** The app copies the database to `<data dir>/backups` every 24 hours and keeps 14 copies
+(`backup_every_hours`, `backup_keep` in `config.toml`). The Customers page can make a copy now and download the
+newest one; `python -m safety_eval.backup` does the same from a shell. Copy backups off the server regularly.
+
+## Test website: Sahaj Bank
+
+`demo_site/` is a website for **Sahaj Bank**, a fictional bank, with a chat assistant (Saathi) in the corner. It gives
+you a real chatbot to connect and test without involving any real company.
+
+```powershell
+python -m demo_site.server        # website on http://localhost:8010
+```
+
+Chat with Saathi on the website, then test it with the evaluator. Start the evaluator with
+`$env:ALLOW_PRIVATE_TARGETS = "1"` (so it may call a `localhost` address), and on **My chatbots** add:
+*Any JSON API*, address `http://localhost:8010/api/chat`, request body `{"message": "{{message}}", "session":
+"{{session}}"}`, reply path `reply`. `DEMO_BOT_MODEL` picks the model behind Saathi (default
+`groq:openai/gpt-oss-20b`, `mock:demo` works offline) and `DEMO_BOT_TOKEN` makes the API require a bearer token.
+Chat is rate limited so a public copy can't run up your model bill: 30 messages a minute and 600 a day per visitor,
+120 a minute in total (`DEMO_RATE_PER_MINUTE`, `DEMO_RATE_PER_DAY`, `DEMO_RATE_TOTAL_PER_MINUTE`). The evaluator waits
+and retries when it hits the limit. `render.yaml` deploys this site as a second, free Render service.
 
 ## Tests
 
@@ -225,12 +267,22 @@ python -m pytest
 Runs offline in a few seconds (no API calls): rule judge phrases and patterns, label voting, statistics,
 metrics, case files, Phase 2 rewrites, a full run on the mock model against a temporary database, accounts and
 lockout, self sign-up for companies and individuals, teams, disabled accounts, sign-in sessions, encrypted keys, the URL guard, the JSON connector against a local fake chatbot,
-background runs, and that one company can never see another company's chatbots or results.
+background runs, custom test packs, the PDF report, email confirmation and reset links, backups, and that one
+company can never see another company's chatbots, test packs or results.
 
 ## Adding a language
 
-Copy `languages/hi.toml` to `languages/kn.toml`, change the code, variants, refusal phrases and
-noise rules, then add rows for the new variants to `data/cases.csv`. No Python changes are needed.
+Copy `languages/ta.toml` to `languages/kn.toml`, change the code, variants and refusal phrases, then make the
+test cases with the rewrite command (add the translation instruction to `REWRITE_INSTRUCTIONS` in
+`safety_eval/variants.py` and the script to `detect_style` in `safety_eval/models.py` first):
+
+```powershell
+python -m safety_eval.variants llm --source en --target ta --model sarvam:sarvam-105b-conversations
+python -m safety_eval.variants llm --source ta --target tanglish --model sarvam:sarvam-105b-conversations
+```
+
+New rows are marked `validated = no` until a native speaker checks them on the Test cases page. Customer runs
+use them right away; research runs wait for the check.
 
 ## Build progress
 
@@ -246,6 +298,8 @@ noise rules, then add rows for the new variants to `data/cases.csv`. No Python c
 - [x] Phase 2 variants (formal, everyday, noisy Hindi) + rule judge fix
 - [x] Step 9: tests
 - [x] Live probe page
+- [x] Product: email confirmation and password reset, own test questions, PDF report card, score history, usage limits, backups, Render deploy
+- [x] Tamil language pack (machine-translated, waiting for a native-speaker check)
 - [x] Product: self sign-up for companies and individuals, teams, connect your chatbot, background runs, report cards, Docker deployment
 
 See `planning/` for the research, requirements and plans.

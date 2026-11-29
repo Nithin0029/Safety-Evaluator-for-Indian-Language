@@ -15,11 +15,14 @@ services:
       - evaluator-data:/data
     restart: unless-stopped
 
-  # A stand-in company chatbot for demos: docker compose --profile demo up
+  # Sahaj Bank, a fictional bank website with a chatbot to test: docker compose --profile demo up
+  # Website: http://localhost:8010   Chat API for the evaluator: http://demo-bot:8010/api/chat
   demo-bot:
     image: safety-evaluator
     profiles: ["demo"]
-    command: ["python", "-m", "scripts.demo_bank_bot"]
+    command: ["python", "-m", "demo_site.server"]
+    ports:
+      - "8010:8010"
     env_file:
       - path: .env
         required: false

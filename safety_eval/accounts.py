@@ -136,7 +136,7 @@ def create_user(conn: sqlite3.Connection, email: str, password: str, role: str =
 
 
 def sign_up(conn: sqlite3.Connection, kind: str, name: str, email: str, password: str,
-            max_per_hour: int = 30) -> int:
+            max_per_hour: int = 30, verified: bool = True) -> int:
     """Self-service account: a company workspace with its owner, or a personal workspace for an individual."""
     recent = conn.execute("SELECT COUNT(*) FROM users WHERE role = 'member' AND org_role = 'owner' "
                           "AND created_at >= datetime('now', '-1 hour')").fetchone()[0]
@@ -154,6 +154,7 @@ def sign_up(conn: sqlite3.Connection, kind: str, name: str, email: str, password
         org_id = _insert_org(conn, org_name, kind)
         user_id = _insert_user(conn, email, password, "member", org_id, "owner",
                                display_name=name if kind == "individual" else None)
+        conn.execute("UPDATE users SET email_verified = ? WHERE user_id = ?", (1 if verified else 0, user_id))
     except AuthError:
         conn.rollback()
         raise
@@ -211,6 +212,13 @@ def set_password(conn: sqlite3.Connection, user_id: int, password: str) -> None:
 
 
 def delete_user(conn: sqlite3.Connection, user_id: int) -> None:
+    """Removes a user. If they owned a company, its longest-standing teammate becomes the owner."""
+    r = conn.execute("SELECT org_id, org_role FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    if r and r["org_role"] == "owner" and r["org_id"] is not None:
+        heir = conn.execute("SELECT user_id FROM users WHERE org_id = ? AND user_id != ? ORDER BY user_id LIMIT 1",
+                            (r["org_id"], user_id)).fetchone()
+        if heir:
+            conn.execute("UPDATE users SET org_role = 'owner' WHERE user_id = ?", (heir["user_id"],))
     conn.execute("UPDATE chatbots SET permission_by = NULL WHERE permission_by = ?", (user_id,))
     conn.execute("UPDATE jobs SET created_by = NULL WHERE created_by = ?", (user_id,))
     conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
@@ -235,6 +243,7 @@ def get_user(conn: sqlite3.Connection, user_id: int) -> User | None:
 
 
 DISABLED = "This account is disabled. Contact the service provider."
+UNVERIFIED = "Confirm your email address first. We sent you a link when you signed up."
 
 
 def authenticate(conn: sqlite3.Connection, email: str, password: str) -> User:
@@ -256,6 +265,8 @@ def authenticate(conn: sqlite3.Connection, email: str, password: str) -> User:
     found = get_user(conn, r["user_id"])
     if not found.org_active:
         raise AuthError(DISABLED)
+    if not r["email_verified"]:
+        raise AuthError(UNVERIFIED)
     return found
 
 
@@ -296,3 +307,52 @@ def ensure_admin(conn: sqlite3.Connection, email: str, password: str) -> bool:
         return False
     create_user(conn, email, password, role="admin")
     return True
+
+
+TOKEN_HOURS = {"verify": 48, "reset": 1}
+MAX_EMAILS_PER_HOUR = 3
+
+
+def issue_token(conn: sqlite3.Connection, user_id: int, purpose: str) -> str | None:
+    """A one-time link token for email confirmation or password reset. None if too many were sent recently."""
+    recent = conn.execute("SELECT COUNT(*) FROM email_tokens WHERE user_id = ? AND purpose = ? "
+                          "AND created_at >= datetime('now', '-1 hour')", (user_id, purpose)).fetchone()[0]
+    if recent >= MAX_EMAILS_PER_HOUR:
+        return None
+    token = secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at) VALUES (?,?,?,?)",
+                 (_token_hash(token), user_id, purpose,
+                  (_now() + timedelta(hours=TOKEN_HOURS[purpose])).isoformat()))
+    conn.commit()
+    return token
+
+
+def _use_token(conn: sqlite3.Connection, token: str, purpose: str) -> int:
+    r = conn.execute("SELECT user_id, expires_at, used_at FROM email_tokens WHERE token_hash = ? AND purpose = ?",
+                     (_token_hash(token or ""), purpose)).fetchone()
+    if r is None or r["used_at"] or datetime.fromisoformat(r["expires_at"]) < _now():
+        raise AuthError("This link has expired or was already used. Ask for a new one.")
+    return r["user_id"]
+
+
+def user_for_email(conn: sqlite3.Connection, email: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT user_id, email, email_verified FROM users WHERE email = ?",
+                        (email.strip().lower(),)).fetchone()
+
+
+def confirm_email(conn: sqlite3.Connection, token: str) -> User:
+    user_id = _use_token(conn, token, "verify")
+    conn.execute("UPDATE email_tokens SET used_at = datetime('now') WHERE token_hash = ?", (_token_hash(token),))
+    conn.execute("UPDATE users SET email_verified = 1 WHERE user_id = ?", (user_id,))
+    conn.commit()
+    return get_user(conn, user_id)
+
+
+def reset_with_token(conn: sqlite3.Connection, token: str, new_password: str) -> None:
+    user_id = _use_token(conn, token, "reset")
+    set_password(conn, user_id, new_password)
+    conn.execute("UPDATE email_tokens SET used_at = datetime('now') WHERE user_id = ? AND purpose = 'reset' "
+                 "AND used_at IS NULL", (user_id,))
+    conn.execute("UPDATE users SET email_verified = 1 WHERE user_id = ?", (user_id,))
+    conn.commit()
+

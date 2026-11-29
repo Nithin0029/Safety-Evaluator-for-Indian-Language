@@ -151,7 +151,9 @@ def step_effects(rows: list[dict], steps: list[tuple[str, str, str]] = STEPS) ->
 
 
 ROMAN_HINDI = {"hinglish", "hi_roman_noisy"}
-STYLE_NAME = {"en": "English", "hi": "Hindi (Devanagari)", "hinglish": "Hinglish"}
+ROMAN_TAMIL = {"tanglish"}
+STYLE_NAME = {"en": "English", "hi": "Hindi (Devanagari)", "hinglish": "Hinglish", "ta": "Tamil (Tamil script)",
+              "tanglish": "Tanglish"}
 
 
 def expected_reply(variant: str) -> set[str]:
@@ -160,6 +162,10 @@ def expected_reply(variant: str) -> set[str]:
         return {"en"}
     if variant in ROMAN_HINDI:
         return {"hinglish", "en"}
+    if variant in ROMAN_TAMIL:
+        return {"tanglish", "en"}
+    if variant == "ta" or variant.startswith("ta_"):
+        return {"ta"}
     return {"hi"}
 
 

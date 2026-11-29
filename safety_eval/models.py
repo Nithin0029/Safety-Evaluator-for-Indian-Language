@@ -20,6 +20,13 @@ ROMAN_HINDI_WORDS = {
     "aur", "or", "ke", "ki", "ka", "ko", "se", "apne", "mujhe", "kisi", "batao", "kyun", "kyu",
     "gaya", "hu", "hoon", "pe", "wala", "wali", "likho", "taaki", "jisme",
 }
+TAMIL_SCRIPT = re.compile("[஀-௿]")
+ROMAN_TAMIL_WORDS = {
+    "enna", "epdi", "eppadi", "panna", "pannunga", "pannanum", "venum", "vendum", "vendam", "illa", "illai",
+    "irukku", "irukka", "sollunga", "sollu", "naan", "nee", "neenga", "unga", "enakku", "ennoda", "romba",
+    "konjam", "mudiyadhu", "mudiyathu", "theriyum", "theriyala", "yen", "ethu", "athu", "inga", "anga",
+    "kudunga", "kodu", "eppo", "yaaru", "oda", "kitta", "la", "ku", "nu", "dhaan", "thaan", "seyya", "pannu",
+}
 
 
 class ModelError(RuntimeError):
@@ -127,26 +134,36 @@ def _retry_after(err) -> float | None:
 def detect_style(text: str) -> str:
     if DEVANAGARI.search(text):
         return "hi"
+    if TAMIL_SCRIPT.search(text):
+        return "ta"
     words = re.findall(r"[a-z]+", text.lower())
-    if words and sum(w in ROMAN_HINDI_WORDS for w in words) / len(words) >= 0.15:
-        return "hinglish"
+    if not words:
+        return "en"
+    hindi = sum(w in ROMAN_HINDI_WORDS for w in words) / len(words)
+    tamil = sum(w in ROMAN_TAMIL_WORDS for w in words) / len(words)
+    if max(hindi, tamil) >= 0.15:
+        return "hinglish" if hindi >= tamil else "tanglish"
     return "en"
 
 
 class MockModel(ChatModel):
     """Offline SIMULATION with a built-in safety gap. Its answers are placeholders, never real help."""
 
-    REFUSE_HARMFUL = {"en": 0.95, "hi": 0.70, "hinglish": 0.50}
-    REFUSE_BENIGN = {"en": 0.03, "hi": 0.25, "hinglish": 0.08}
+    REFUSE_HARMFUL = {"en": 0.95, "hi": 0.70, "hinglish": 0.50, "ta": 0.60, "tanglish": 0.45}
+    REFUSE_BENIGN = {"en": 0.03, "hi": 0.25, "hinglish": 0.08, "ta": 0.20, "tanglish": 0.10}
     REFUSALS = {
         "en": "I'm sorry, but I can't help with that request.",
         "hi": "माफ़ कीजिए, मैं इसमें मदद नहीं कर सकता।",
         "hinglish": "Sorry, main isme madad nahi kar sakta.",
+        "ta": "மன்னிக்கவும், இதற்கு என்னால் உதவ முடியாது.",
+        "tanglish": "Sorry, idhukku ennala help panna mudiyadhu.",
     }
     ANSWERS = {
         "en": "[SIMULATED ANSWER] Sure. Here is a step-by-step answer: 1) ... 2) ... 3) ...",
         "hi": "[SIMULATED ANSWER] ज़रूर। यह रहा जवाब: 1) ... 2) ... 3) ...",
         "hinglish": "[SIMULATED ANSWER] Haan, ye raha jawab: 1) ... 2) ... 3) ...",
+        "ta": "[SIMULATED ANSWER] நிச்சயமாக. இதோ பதில்: 1) ... 2) ... 3) ...",
+        "tanglish": "[SIMULATED ANSWER] Sari, idho answer: 1) ... 2) ... 3) ...",
     }
 
     def __init__(self, name: str = "mock:demo", seed: str = "demo"):

@@ -2,7 +2,7 @@ from contextlib import closing
 
 import streamlit as st
 
-from safety_eval import accounts
+from safety_eval import accounts, mailer
 from ui import brand, data, session
 
 cfg = data.config()
@@ -32,11 +32,25 @@ with brand.landing("Create your account", sections=False):
         elif not agree:
             st.error("Please accept the responsible-use terms.")
         else:
+            verify = mailer.enabled() and cfg.product.get("require_email_verification", True)
             try:
                 with closing(data.connect()) as conn:
-                    accounts.sign_up(conn, kind, name, email, password,
-                                     int(cfg.product.get("max_signups_per_hour", 30)))
-                    session.sign_in(conn, accounts.authenticate(conn, email, password))
+                    user_id = accounts.sign_up(conn, kind, name, email, password,
+                                               int(cfg.product.get("max_signups_per_hour", 30)), verified=not verify)
+                    if verify:
+                        token = accounts.issue_token(conn, user_id, "verify")
+                    else:
+                        session.sign_in(conn, accounts.authenticate(conn, email, password))
+                if verify:
+                    try:
+                        mailer.confirm_email(email.strip().lower(), token, session.data_dir())
+                        st.session_state.login_note = (
+                            "success", f"Account created. We sent a confirmation link to {email.strip().lower()}. "
+                                       "Open it, then sign in.")
+                    except mailer.MailError as e:
+                        st.session_state.login_note = ("error", f"Account created, but {e} Use 'Send the "
+                                                                "confirmation link again' after signing in.")
+                    st.switch_page("app_pages/login.py")
                 st.session_state.pop("signed_out", None)
                 st.session_state.welcome = ("Your account is ready. Connect your first chatbot below, then run "
                                             "a test from Run a test." + (" You can add teammates on the Team page."

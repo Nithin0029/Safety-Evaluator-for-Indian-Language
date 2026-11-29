@@ -3,7 +3,7 @@ from contextlib import closing
 import pandas as pd
 import streamlit as st
 
-from safety_eval import accounts
+from safety_eval import accounts, backup
 from ui import data, session
 
 user = session.user()
@@ -17,6 +17,13 @@ with closing(data.connect()) as conn:
 
 st.caption("Customers sign themselves up on the Create account page. Companies add their own teammates. "
            "Here you can see every account, switch one off, or help someone who is locked out.")
+
+with st.container(horizontal=True):
+    st.metric("Customers", len(orgs), border=True)
+    st.metric("Companies", sum(o["kind"] != "individual" for o in orgs), border=True)
+    st.metric("Individuals", sum(o["kind"] == "individual" for o in orgs), border=True)
+    st.metric("Disabled", sum(not o["active"] for o in orgs), border=True)
+    st.metric("Test runs", sum(o["runs"] for o in orgs), border=True)
 
 st.subheader("Accounts")
 if orgs:
@@ -103,3 +110,21 @@ else:
             with closing(data.connect()) as conn:
                 accounts.delete_user(conn, pick)
             st.rerun()
+
+st.subheader("Backups")
+db_path = data.config().path("database")
+copies = backup.list_backups(db_path)
+age = backup.latest_age_hours(db_path)
+st.caption(f"{len(copies)} {'copy' if len(copies) == 1 else 'copies'} in {backup.backup_dir(db_path)}" +
+           (f" · newest {age:.1f} hours old" if age is not None else " · none yet") +
+           ". A copy is made automatically every day. Copies hold password hashes and encrypted keys: "
+           "store downloads somewhere safe.")
+c1, c2 = st.columns(2)
+if c1.button("Make a backup now", icon=":material/backup:", width="stretch"):
+    made = backup.make_backup(db_path, int(data.config().product.get("backup_keep", 14)))
+    st.toast(f"Saved {made.name}")
+    st.rerun()
+if copies:
+    c2.download_button("Download the newest copy", copies[0].read_bytes(), file_name=copies[0].name,
+                       mime="application/octet-stream", icon=":material/download:", width="stretch")
+

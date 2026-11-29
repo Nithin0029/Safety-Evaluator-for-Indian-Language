@@ -9,12 +9,16 @@ st.set_page_config(page_title="Safety Evaluator", page_icon=":material/translate
 
 session.bootstrap()
 session.runner()
+session.backups()
 user = session.user()
 session.sync_cookie()
 
 if user is None:
     page = st.navigation([st.Page("app_pages/login.py", title="Sign in", icon=":material/login:", default=True),
-                          st.Page("app_pages/signup.py", title="Create account", icon=":material/person_add:")],
+                          st.Page("app_pages/signup.py", title="Create account", icon=":material/person_add:"),
+                          st.Page("app_pages/forgot.py", title="Reset password", icon=":material/lock_reset:"),
+                          st.Page("app_pages/admin_login.py", title="Admin sign-in", icon=":material/admin_panel_settings:",
+                                  url_path="admin-login")],
                          position="hidden")
     page.run()
     st.stop()
@@ -24,6 +28,8 @@ account = st.Page("app_pages/account.py", title="Account", icon=":material/manag
 customer = [
     st.Page("app_pages/my_chatbots.py", title="My chatbots", icon=":material/smart_toy:", default=not user.is_admin,
             help="Connect your chatbots and check that the connection works."),
+    st.Page("app_pages/test_packs.py", title="Test questions", icon=":material/quiz:",
+            help="Our built-in test packs, and your own questions in English, Hindi, Hinglish and Tamil."),
     st.Page("app_pages/bot_run.py", title="Run a test", icon=":material/play_circle:",
             help="Send our test packs to a chatbot. Runs keep going if you close the page."),
     st.Page("app_pages/bot_report.py", title="Report card", icon=":material/grading:",

@@ -1,0 +1,56 @@
+# Render Blueprint: the evaluator (with a persistent disk) and Saathi, the Sahaj Bank demo website.
+# On render.com: New > Blueprint > pick this repository and branch. Fill in the secrets it asks for.
+services:
+  - type: web
+    name: safety-evaluator
+    runtime: docker
+    plan: starter
+    region: singapore
+    healthCheckPath: /_stcore/health
+    numInstances: 1
+    disk:
+      name: evaluator-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: APP_SECRET_KEY
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
+  # Sahaj Bank, a fictional bank website with a chatbot to test. Connect it on My chatbots as
+  # Any JSON API: https://<this service>.onrender.com/api/chat, reply path "reply".
+  - type: web
+    name: sahaj-bank-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerCommand: python -m demo_site.server
+    healthCheckPath: /api/health
+    envVars:
+      - key: DEMO_BOT_MODEL
+        value: groq:openai/gpt-oss-20b
+      - key: GROQ_API_KEY
+        sync: false
+      - key: SARVAM_API_KEY
+        sync: false

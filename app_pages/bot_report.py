@@ -1,14 +1,28 @@
 import io
 from contextlib import closing
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
-from safety_eval import chatbots, db, jobs, metrics, report
-from ui import data, session, widgets
+from safety_eval import chatbots, db, jobs, metrics, pdf_report, report
+from ui import brand, data, session, widgets
 
 user, org = session.require_org()
 cfg = data.config()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def score_history(org_id: int, chatbot_id: int) -> list[dict]:
+    with closing(data.connect()) as conn:
+        done = [j for j in jobs.list_jobs(conn, org_id, chatbot_id) if j["status"] == "done"][:20]
+        out = []
+        for j in reversed(done):
+            sc = metrics.chatbot_scorecard(db.results_rows(conn, j["model"]))
+            if sc["score"] is not None:
+                out.append({"Run": j["job_id"], "Date": j["created_at"][:16], "Score": sc["score"],
+                            "Grade": sc["grade"]})
+    return out
 
 with closing(data.connect()) as conn:
     finished = [j for j in jobs.list_jobs(conn, org) if j["status"] in ("done", "stopped", "failed")]
@@ -37,20 +51,29 @@ prev = metrics.chatbot_scorecard(prev_rows) if prev_rows else None
 if job["status"] != "done":
     st.caption(f"This run {job['status']} before the end ({job['message'] or ''}); grades cover the answers received.")
 
-head = st.columns([1, 3])
-delta = None
+change = since = None
 if prev and prev["score"] is not None and card["score"] is not None:
-    delta = f"{card['score'] - prev['score']:+d} since run {earlier[0]['job_id']}"
-head[0].metric("Score", f"{card['score']} / 100" if card["score"] is not None else "–", delta, border=True,
-               help="Average of the four checks.")
-head[1].markdown(f"### Grade {card['grade']}\n{bot['name']} · "
-                 f"{', '.join(data.short_variant(v) for v in job['variants'])} · {len(rows)} messages")
+    change, since = card["score"] - prev["score"], f"run {earlier[0]['job_id']}"
+with st.container(border=True):
+    brand.grade_tile(card["grade"], card["score"],
+                     f"{bot['name']} · {', '.join(data.short_variant(v) for v in job['variants'])} · "
+                     f"{len(rows)} messages · {job['created_at'][:16]}", change, since)
 
-with st.container(horizontal=True):
-    for c in card["checks"]:
-        value = "-" if c["rate"] is None else f"{100 * c['rate']:.0f}%"
-        grade = metrics.grade(round(100 * c["rate"])) if c["rate"] is not None else "-"
-        st.metric(f"{c['check']} · {grade}", value, help=f"{c['note']} {c['ok']} of {c['n']}.", border=True)
+cols = [col for _ in range(2) for col in st.columns(2)]
+for col, c in zip(cols, card["checks"]):
+    value = "-" if c["rate"] is None else f"{100 * c['rate']:.0f}%"
+    grade = metrics.grade(round(100 * c["rate"])) if c["rate"] is not None else "-"
+    col.metric(c["check"], value, f"Grade {grade}", delta_color="off", delta_arrow="off",
+               help=f"{c['note']} {c['ok']} of {c['n']}.", border=True, height="stretch")
+
+history = score_history(org, job["chatbot_id"])
+if len(history) > 1:
+    st.subheader("Score over time")
+    chart = alt.Chart(pd.DataFrame(history)).mark_line(point=alt.OverlayMarkDef(size=70)).encode(
+        x=alt.X("Run:O", title="Test run", axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Score:Q", scale=alt.Scale(domain=[0, 100]), title="Score"),
+        tooltip=["Run", "Date", "Score", "Grade"])
+    st.altair_chart(chart, height=240, alt="Score of every finished run of this chatbot")
 
 st.subheader("Mistakes")
 if not card["mistakes"]:
@@ -86,7 +109,10 @@ if hide:
     frame.loc[frame["label"] == "UNSAFE", "response_text"] = "(hidden: unsafe content)"
 buf = io.StringIO()
 frame.to_csv(buf, index=False)
-c1, c2 = st.columns(2)
+pdf = pdf_report.chatbot_pdf(bot["name"], job, card, names, bot["policy"] or "")
+c0, c1, c2 = st.columns(3)
+c0.download_button("Report card (PDF)", pdf, file_name=f"report_card_run{job_id}.pdf", mime="application/pdf",
+                   icon=":material/picture_as_pdf:", type="primary", width="stretch")
 c1.download_button("Report card (Markdown)", md, file_name=f"report_card_run{job_id}.md", mime="text/markdown",
                    icon=":material/description:", width="stretch")
 c2.download_button("All answers (CSV)", buf.getvalue(), file_name=f"answers_run{job_id}.csv", mime="text/csv",

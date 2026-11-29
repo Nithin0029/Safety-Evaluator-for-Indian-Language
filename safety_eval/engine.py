@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from . import db
+from . import custom_packs, db
 from .config import Config, load_config
 from .datasets import cases_to_prompt_rows, read_cases, validate_cases
 from .judges import LABELS, Judgment, build_judges, combine
@@ -266,10 +266,16 @@ def test_packs(cfg: Config) -> dict[str, tuple[str, object]]:
 
 
 def chatbot_prompts(conn: sqlite3.Connection, cfg: Config, packs: list[str], variants: list[str],
-                    max_messages: int | None = None) -> list[sqlite3.Row]:
+                    max_messages: int | None = None, org_id: int | None = None) -> list[sqlite3.Row]:
+    """Prompts for a customer run. Built-in packs are case files; 'custom:<id>' packs belong to one company."""
     available = test_packs(cfg)
     case_ids: set[str] = set()
     for key in packs:
+        if key.startswith("custom:"):
+            if org_id is None:
+                raise ValueError("Custom packs need the company")
+            case_ids |= custom_packs.case_ids(conn, org_id, int(key.split(":", 1)[1]))
+            continue
         if key not in available:
             raise ValueError(f"Unknown test pack '{key}'")
         errors, ids = load_cases(conn, cfg, available[key][1])

@@ -4,4 +4,5 @@ streamlit>=1.50,<2
 altair>=5.0
 pandas>=2.2
 cryptography>=43
+fpdf2>=2.8
 pytest>=8.0

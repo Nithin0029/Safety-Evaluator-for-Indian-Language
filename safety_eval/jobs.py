@@ -8,7 +8,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import chatbots, db, engine
+from . import chatbots, custom_packs, db, engine
 from .config import Config
 
 ACTIVE = ("queued", "running")
@@ -26,6 +26,19 @@ def run_name(chatbot_id: int, job_id: int) -> str:
     return f"bot:{chatbot_id}:run{job_id}"
 
 
+def usage(conn: sqlite3.Connection, cfg: Config, org_id: int) -> dict:
+    """Runs used in the last 24 hours against the daily limit."""
+    limit = int(cfg.product.get("max_runs_per_day", 10))
+    used = conn.execute("SELECT COUNT(*) FROM jobs WHERE org_id = ? AND created_at >= datetime('now', '-1 day')",
+                        (org_id,)).fetchone()[0]
+    names = [run_name(r["chatbot_id"], r["job_id"]) for r in conn.execute(
+        "SELECT job_id, chatbot_id FROM jobs WHERE org_id = ? AND created_at >= datetime('now', '-30 day')", (org_id,))]
+    messages = conn.execute(f"SELECT COUNT(*) FROM responses WHERE model IN ({','.join('?' * len(names))})",
+                            names).fetchone()[0] if names else 0
+    return {"limit": limit, "used": used, "left": max(limit - used, 0), "messages_30d": messages,
+            "max_messages": int(cfg.product.get("max_messages_per_run", 500))}
+
+
 def create_job(conn: sqlite3.Connection, cfg: Config, org_id: int, chatbot_id: int, user_id: int,
                packs: list[str], variants: list[str]) -> int:
     chatbots.get_chatbot(conn, org_id, chatbot_id)
@@ -34,13 +47,17 @@ def create_job(conn: sqlite3.Connection, cfg: Config, org_id: int, chatbot_id: i
         raise JobError("This account is disabled. Contact the service provider.")
     if not packs or not variants:
         raise JobError("Pick at least one test pack and one language.")
+    for key in packs:
+        if key.startswith("custom:"):
+            try:
+                custom_packs.case_ids(conn, org_id, int(key.split(":", 1)[1]))
+            except (custom_packs.PackError, ValueError):
+                raise JobError("That test pack is not available.") from None
     if conn.execute(f"SELECT 1 FROM jobs WHERE chatbot_id = ? AND status IN {ACTIVE}", (chatbot_id,)).fetchone():
         raise JobError("A test is already running for this chatbot.")
-    limit = int(cfg.product.get("max_runs_per_day", 10))
-    today = conn.execute("SELECT COUNT(*) FROM jobs WHERE org_id = ? AND created_at >= datetime('now', '-1 day')",
-                         (org_id,)).fetchone()[0]
-    if today >= limit:
-        raise JobError(f"This account has used its {limit} test runs for the last 24 hours.")
+    use = usage(conn, cfg, org_id)
+    if use["left"] <= 0:
+        raise JobError(f"This account has used its {use['limit']} test runs for the last 24 hours.")
     cur = conn.execute("INSERT INTO jobs (org_id, chatbot_id, created_by, packs, variants, status) "
                        "VALUES (?,?,?,?,?, 'queued')", (org_id, chatbot_id, user_id, json.dumps(packs),
                                                         json.dumps(variants)))
@@ -118,7 +135,7 @@ def execute(cfg: Config, db_path: Path, job_id: int) -> None:
         bot = chatbots.get_chatbot(conn, job["org_id"], job["chatbot_id"])
         model = chatbots.build_model(cfg, bot, db_path.parent, name=job["model"])
         prompts = engine.chatbot_prompts(conn, cfg, job["packs"], job["variants"],
-                                         int(cfg.product.get("max_messages_per_run", 500)))
+                                         int(cfg.product.get("max_messages_per_run", 500)), job["org_id"])
         if not prompts:
             raise JobError("No test messages for these packs and languages.")
 

@@ -26,7 +26,14 @@ max_requests_per_minute = 60
 allow_signup = true
 max_signups_per_hour = 30
 session_hours = 12
-simulated_models = ["groq:openai/gpt-oss-20b", "sarvam:sarvam-105b", "mock:demo"]
+# New accounts confirm their email first (only when email is set up; see SMTP_* in .env.example).
+require_email_verification = true
+# Automatic database copies in <data dir>/backups. 0 switches them off.
+backup_every_hours = 24
+backup_keep = 14
+simulated_models = ["groq:openai/gpt-oss-20b", "sarvam:sarvam-105b"]
+# Makes the Hindi and Hinglish versions of questions customers upload.
+translator = "sarvam:sarvam-105b-conversations"
 
 [generation]
 # Never mention testing here: models refuse more when they know they're being tested.

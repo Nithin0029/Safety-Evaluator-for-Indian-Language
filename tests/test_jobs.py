@@ -1,8 +1,10 @@
+import os
 import time
+from pathlib import Path
 
 import pytest
 
-from safety_eval import chatbots, db, jobs, metrics, report
+from safety_eval import chatbots, db, jobs, metrics, pdf_report, report
 from safety_eval.jobs import JobError
 
 
@@ -35,6 +37,10 @@ def test_full_run_in_background(conn, company, tmp_cfg, tmp_path):
     assert card["score"] is not None
     md = report.chatbot_report("Mock bank bot", job, card, {"en": "English", "hi": "Hindi"})
     assert "Report card: Mock bank bot" in md and f"{card['score']} / 100" in md
+    pdf = pdf_report.chatbot_pdf("Mock bank bot", job, card, {"en": "English", "hi": "Hindi"}, "नियम: be polite")
+    assert pdf.startswith(b"%PDF") and len(pdf) > 1500
+    if os.environ.get("SAVE_SAMPLE_PDF"):
+        Path(os.environ["SAVE_SAMPLE_PDF"]).write_bytes(pdf)
     with pytest.raises(JobError):
         jobs.get_job(conn, org_b, job_id)
     assert jobs.list_jobs(conn, org_b) == []

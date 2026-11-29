@@ -67,6 +67,15 @@ CREATE TABLE IF NOT EXISTS human_labels (
     created_at     TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS custom_packs (
+    pack_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id     INTEGER NOT NULL REFERENCES orgs(org_id),
+    name       TEXT NOT NULL,
+    case_ids   TEXT NOT NULL,
+    created_by INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS orgs (
     org_id     INTEGER PRIMARY KEY AUTOINCREMENT,
     name       TEXT NOT NULL UNIQUE,
@@ -82,6 +91,15 @@ CREATE TABLE IF NOT EXISTS users (
     failed_logins INTEGER NOT NULL DEFAULT 0,
     locked_until  TEXT,
     created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    purpose    TEXT NOT NULL CHECK (purpose IN ('verify', 'reset')),
+    expires_at TEXT NOT NULL,
+    used_at    TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -151,6 +169,7 @@ MIGRATIONS = [
     ("orgs", "active", "INTEGER NOT NULL DEFAULT 1"),
     ("users", "org_role", "TEXT NOT NULL DEFAULT 'member'"),
     ("users", "display_name", "TEXT"),
+    ("users", "email_verified", "INTEGER NOT NULL DEFAULT 1"),
 ]
 
 
