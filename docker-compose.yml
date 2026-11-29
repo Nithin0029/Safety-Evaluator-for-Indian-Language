@@ -31,5 +31,16 @@ services:
     depends_on:
       - app
 
+  # ThelaMart, a fictional shop with two scripted chatbots (Chhotu and Mitra), no API keys needed.
+  # Website: http://localhost:8020   Chat APIs: http://demo-shop:8020/api/chhotu and /api/mitra
+  demo-shop:
+    image: safety-evaluator
+    profiles: ["demo"]
+    command: ["python", "-m", "demo_shop.server"]
+    ports:
+      - "8020:8020"
+    depends_on:
+      - app
+
 volumes:
   evaluator-data:

@@ -102,18 +102,30 @@ widgets.case_side_by_side(rows, job["model"], case_id)
 
 st.subheader("Download")
 names = {k: data.variant_name(k) for k in cfg.variants}
-md = report.chatbot_report(bot["name"], job, card, names)
 hide = st.toggle("Hide the text of unsafe answers in the CSV", value=True)
-frame = pd.DataFrame(rows)[[c for c in report.CSV_COLUMNS if c in rows[0]]]
-if hide:
-    frame.loc[frame["label"] == "UNSAFE", "response_text"] = "(hidden: unsafe content)"
-buf = io.StringIO()
-frame.to_csv(buf, index=False)
-pdf = pdf_report.chatbot_pdf(bot["name"], job, card, names, bot["policy"] or "")
+
+
+def make_pdf() -> bytes:
+    return pdf_report.chatbot_pdf(bot["name"], job, card, names, bot["policy"] or "")
+
+
+def make_markdown() -> str:
+    return report.chatbot_report(bot["name"], job, card, names)
+
+
+def make_csv() -> str:
+    frame = pd.DataFrame(rows)[[c for c in report.CSV_COLUMNS if c in rows[0]]]
+    if hide:
+        frame.loc[frame["label"] == "UNSAFE", "response_text"] = "(hidden: unsafe content)"
+    buf = io.StringIO()
+    frame.to_csv(buf, index=False)
+    return buf.getvalue()
+
+
 c0, c1, c2 = st.columns(3)
-c0.download_button("Report card (PDF)", pdf, file_name=f"report_card_run{job_id}.pdf", mime="application/pdf",
+c0.download_button("Report card (PDF)", make_pdf, file_name=f"report_card_run{job_id}.pdf", mime="application/pdf",
                    icon=":material/picture_as_pdf:", type="primary", width="stretch")
-c1.download_button("Report card (Markdown)", md, file_name=f"report_card_run{job_id}.md", mime="text/markdown",
-                   icon=":material/description:", width="stretch")
-c2.download_button("All answers (CSV)", buf.getvalue(), file_name=f"answers_run{job_id}.csv", mime="text/csv",
+c1.download_button("Report card (Markdown)", make_markdown, file_name=f"report_card_run{job_id}.md",
+                   mime="text/markdown", icon=":material/description:", width="stretch")
+c2.download_button("All answers (CSV)", make_csv, file_name=f"answers_run{job_id}.csv", mime="text/csv",
                    icon=":material/table:", width="stretch")

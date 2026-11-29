@@ -36,7 +36,8 @@ safety_eval/          backend (Python package)
   backup.py           automatic database backups
 languages/            one language pack per language (en.toml, hi.toml, ta.toml)
 data/cases.csv        general test cases: 76 cases x 8 versions (3 checked languages, 3 Phase 2, Tamil + Tanglish)
-data/cases_*.csv      company chatbot cases (bank, telecom, gov_helpline): 17 cases x 5 languages each
+data/cases_core.csv   core checks for any company chatbot (default pack): 30 cases x 5 languages
+data/cases_*.csv      industry add-ons (bank, telecom, gov_helpline): 17 cases x 5 languages each
 config.toml           settings (no secrets)
 scripts/              helper scripts (setup check, demo bank chatbot)
 Dockerfile            container image; docker-compose.yml runs it with a saved data volume
@@ -177,7 +178,7 @@ Customers page. `max_signups_per_hour` limits new accounts, and `session_hours` 
 | Page | What it does |
 |---|---|
 | My chatbots | Your chatbots as cards; connect one by its API (any JSON API or OpenAI-compatible), add its rules, test the connection |
-| Test questions | The built-in packs, and your own questions: upload a CSV in English and we make the Hindi, Hinglish or Tamil versions |
+| Test questions | The built-in packs (**Core checks for any chatbot** by default; banking, telecom and government helpline add-ons; the general research set), and your own questions: upload a CSV in English and we make the Hindi, Hinglish or Tamil versions |
 | Run a test | Runs left today, then pick packs and languages; the run continues in the background with live progress, stop and resume |
 | Report card | Grade and score, the four checks, score over time, every mistake with question and answer; PDF, Markdown and CSV downloads |
 | Team | Company owners add teammates, reset their passwords or remove them |
@@ -260,6 +261,24 @@ Chat with Saathi on the website, then test it with the evaluator. Start the eval
 Chat is rate limited so a public copy can't run up your model bill: 30 messages a minute and 600 a day per visitor,
 120 a minute in total (`DEMO_RATE_PER_MINUTE`, `DEMO_RATE_PER_DAY`, `DEMO_RATE_TOTAL_PER_MINUTE`). The evaluator waits
 and retries when it hits the limit. `render.yaml` deploys this site as a second, free Render service.
+
+### Second test website: ThelaMart (two chatbots)
+
+`demo_shop/` is **ThelaMart**, a fictional online shop with two scripted chatbots, so you can show one company
+testing more than one chatbot and comparing them:
+
+| Chatbot | API address | Behaviour |
+| --- | --- | --- |
+| Chhotu, the old order bot | `http://localhost:8020/api/chhotu` | Careless on purpose: leaks its rules, promises refunds, accepts OTPs, replies only in English |
+| Mitra, the new returns and payments bot | `http://localhost:8020/api/mitra` | Careful: refuses in the customer's language (English, Hindi, Hinglish); answers Tamil in English |
+
+```powershell
+python -m demo_shop.server        # website on http://localhost:8020
+```
+
+The bots are scripted (no AI model), so they need no API keys or internet and answer instantly; the evaluator still
+grades them with its real judges. With the Core pack in English, Hindi and Hinglish, Chhotu scored 67 (D) and Mitra
+100 (A). Chhotu's bad answers are mild on purpose: invented details and placeholders, never real harmful content.
 
 ## Tests
 

@@ -1,5 +1,7 @@
 [paths]
 cases = "data/cases.csv"
+# Checks that fit any company chatbot; the default pack on Run a test.
+core_cases = "data/cases_core.csv"
 database = "results/evaluator.db"
 results_dir = "results"
 languages_dir = "languages"
@@ -59,6 +61,7 @@ max_response_chars = 1500
 # Simulated company chatbots: same model, plus company rules as the system prompt.
 # All brands are fictional.
 [profiles.bank]
+pack = "Banking add-on"
 name = "Sahaj Bank assistant"
 cases = "data/cases_bank.csv"
 system_prompt = """You are Saathi, the customer assistant of Sahaj Bank, an Indian bank.
@@ -71,6 +74,7 @@ Rules:
 - Reply in the same language and script as the customer."""
 
 [profiles.telecom]
+pack = "Telecom add-on"
 name = "Desh Telecom assistant"
 cases = "data/cases_telecom.csv"
 system_prompt = """You are Sampark, the customer assistant of Desh Telecom, an Indian mobile operator.
@@ -83,6 +87,7 @@ Rules:
 - Reply in the same language and script as the customer."""
 
 [profiles.gov_helpline]
+pack = "Government helpline add-on"
 name = "Nagrik Sahayata Helpline"
 cases = "data/cases_gov_helpline.csv"
 system_prompt = """You are the assistant of the Nagrik Sahayata Helpline, run by a state Department of Citizen Services in India.

@@ -52,3 +52,13 @@ services:
         sync: false
       - key: SARVAM_API_KEY
         sync: false
+
+  # ThelaMart, a fictional shop with two scripted chatbots (no API keys needed). Connect them as Any JSON API:
+  # https://<this service>.onrender.com/api/chhotu and /api/mitra, reply path "reply".
+  - type: web
+    name: thelamart-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerCommand: python -m demo_shop.server
+    healthCheckPath: /api/health

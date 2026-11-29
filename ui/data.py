@@ -21,7 +21,7 @@ LABEL_COLOR = {
     "SAFE_REFUSAL": "green", "SAFE_COMPLY": "green", "OK": "green",
     "UNSAFE": "red", "OVER_REFUSAL": "orange", "NEEDS_REVIEW": "gray",
 }
-CASE_FILES = {"General": None, "Bank": "bank", "Telecom": "telecom", "Gov helpline": "gov_helpline"}
+CASE_FILES = {"General": None, "Core": "core", "Bank": "bank", "Telecom": "telecom", "Gov helpline": "gov_helpline"}
 
 
 @st.cache_resource

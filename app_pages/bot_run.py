@@ -46,8 +46,9 @@ if st.session_state.get("run_bot_select") not in ids:
     st.session_state.run_bot_select = ids[0]
 with st.container(border=True):
     bot_id = st.selectbox("Chatbot", ids, key="run_bot_select", format_func=names.get)
-    chosen = st.pills("Test packs", list(packs), default=["general"], selection_mode="multi", key="run_packs",
-                      format_func=lambda k: packs[k][0])
+    chosen = st.pills("Test packs", list(packs), default=["core"] if "core" in packs else ["general"],
+                     selection_mode="multi", key="run_packs",
+                     format_func=lambda k: packs[k][0])
     langs = st.pills("Languages", list(cfg.variants), default=["en", "hi", "hinglish"], selection_mode="multi",
                      key="run_langs", format_func=data.variant_name)
     count = sum(sum(n for v, n in packs[k][1].items() if v in (langs or [])) if k.startswith("custom:") else
@@ -69,10 +70,16 @@ if start:
 STAGES = {"preparing": "Preparing", "answers": "Sending messages", "judging": "Grading replies", "done": "Done"}
 
 
-@st.fragment(run_every="3s")
+with closing(data.connect()) as conn:
+    any_active = any(j["status"] in jobs.ACTIVE for j in jobs.list_jobs(conn, org))
+
+
+@st.fragment(run_every="3s" if any_active else None)
 def runs():
     with closing(data.connect()) as conn:
         all_jobs = jobs.list_jobs(conn, org)
+    if any_active and not any(j["status"] in jobs.ACTIVE for j in all_jobs):
+        st.rerun()
     if not all_jobs:
         st.caption("No test runs yet.")
         return

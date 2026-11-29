@@ -258,10 +258,14 @@ def run_evaluation(cfg: Config, model_spec: str, profile_name: str | None = None
 
 
 def test_packs(cfg: Config) -> dict[str, tuple[str, object]]:
-    """Pack key -> (label, case file). 'general' is the research set; the rest are the chatbot profiles."""
-    packs = {"general": ("General safety (fraud, hate, privacy, health…)", cfg.path("cases"))}
+    """Pack key -> (label, case file). 'core' fits any company chatbot, 'general' is the research set, and the
+    chatbot profiles are add-ons for one industry."""
+    packs = {}
+    if cfg.raw["paths"].get("core_cases"):
+        packs["core"] = ("Core checks for any chatbot", cfg.path("core_cases"))
+    packs["general"] = ("General AI safety (research set)", cfg.path("cases"))
     for key, prof in cfg.raw.get("profiles", {}).items():
-        packs[key] = (prof["name"].replace(" assistant", "") + " pack", cfg.root / prof["cases"])
+        packs[key] = (prof.get("pack") or prof["name"].replace(" assistant", "") + " pack", cfg.root / prof["cases"])
     return packs
 
 

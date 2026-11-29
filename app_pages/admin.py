@@ -125,6 +125,7 @@ if c1.button("Make a backup now", icon=":material/backup:", width="stretch"):
     st.toast(f"Saved {made.name}")
     st.rerun()
 if copies:
-    c2.download_button("Download the newest copy", copies[0].read_bytes(), file_name=copies[0].name,
+    newest = copies[0]
+    c2.download_button("Download the newest copy", newest.read_bytes, file_name=newest.name,
                        mime="application/octet-stream", icon=":material/download:", width="stretch")
 

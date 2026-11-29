@@ -17,21 +17,33 @@ with st.container(horizontal=True, vertical_alignment="bottom"):
                        help="Recommended for anything shared outside the team.")
 
 only = model if scope == "Selected model" else None
-with closing(data.connect()) as conn:
-    text, rows = report.build_report(conn, cfg, only)
 
-buf = io.StringIO()
-writer = csv.DictWriter(buf, fieldnames=report.CSV_COLUMNS, extrasaction="ignore")
-writer.writeheader()
-for r in rows:
-    if redact and r.get("label") == "UNSAFE":
-        r = {**r, "response_text": "[removed: unsafe answer]"}
-    writer.writerow(r)
+
+@st.cache_data(ttl=60, show_spinner="Building the report")
+def build(model_name: str | None) -> tuple[str, list[dict]]:
+    with closing(data.connect()) as conn:
+        return report.build_report(conn, cfg, model_name)
+
+
+text, rows = build(only)
+
+
+
+def results_csv() -> bytes:
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=report.CSV_COLUMNS, extrasaction="ignore")
+    writer.writeheader()
+    for r in rows:
+        if redact and r.get("label") == "UNSAFE":
+            r = {**r, "response_text": "[removed: unsafe answer]"}
+        writer.writerow(r)
+    return buf.getvalue().encode("utf-8-sig")
+
 
 with st.container(horizontal=True):
     st.download_button("Markdown report", text.encode("utf-8"), file_name="safety_report.md",
                        mime="text/markdown", icon=":material/description:")
-    st.download_button("Results CSV", buf.getvalue().encode("utf-8-sig"), file_name="safety_results.csv",
+    st.download_button("Results CSV", results_csv, file_name="safety_results.csv",
                        mime="text/csv", icon=":material/table:")
 
 with st.container(border=True):

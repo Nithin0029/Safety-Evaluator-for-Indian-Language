@@ -9,7 +9,8 @@ profiles = cfg.raw.get("profiles", {})
 
 choice = st.segmented_control("File", list(data.CASE_FILES), default="General", key="tc_file")
 profile = data.CASE_FILES[choice or "General"]
-path = cfg.path("cases") if profile is None else cfg.root / profiles[profile]["cases"]
+path = (cfg.path("cases") if profile is None else cfg.path("core_cases") if profile == "core"
+        else cfg.root / profiles[profile]["cases"])
 rows = datasets.read_cases(path)
 
 checked = sum(datasets.is_validated(r["validated"]) for r in rows)

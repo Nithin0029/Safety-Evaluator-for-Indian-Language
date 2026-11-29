@@ -33,9 +33,11 @@ for p in packs:
         c1.markdown(f"**{p['name']}**  \n{len(p['case_ids'])} questions · {p['harmful']} harmful · {langs}")
         c1.caption(f"Added {p['created_at'][:16]}")
         with c2.popover("Manage", icon=":material/more_horiz:", width="stretch"):
-            with closing(data.connect()) as conn:
-                qs = custom_packs.questions(conn, org, p["pack_id"])
-            st.download_button("Download questions", pd.DataFrame(qs).to_csv(index=False),
+            def questions_csv(pack_id=p["pack_id"]) -> str:
+                with closing(data.connect()) as conn:
+                    return pd.DataFrame(custom_packs.questions(conn, org, pack_id)).to_csv(index=False)
+
+            st.download_button("Download questions", questions_csv,
                                file_name=f"pack_{p['pack_id']}.csv", mime="text/csv", icon=":material/download:",
                                key=f"dl_{p['pack_id']}", width="stretch")
             if st.button("Delete pack", icon=":material/delete:", key=f"del_{p['pack_id']}", width="stretch"):
