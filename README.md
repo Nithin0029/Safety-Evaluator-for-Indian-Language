@@ -233,8 +233,11 @@ To show the research results in a deployed copy, copy the research database into
 Keep `APP_SECRET_KEY` safe and unchanged: it encrypts customer API keys.
 
 **Render (one click).** Push the repository to GitHub, then on render.com choose *New → Blueprint* and pick it.
-`render.yaml` creates the web service with a 1 GB disk at `/data` and generates `APP_SECRET_KEY`; Render asks
-for the other secrets (admin login, API keys, `APP_URL`, SMTP). The free plan has no disk, so use *Starter*.
+`render.yaml` creates two free web services, the evaluator and the Sahaj Bank demo website, and generates
+`APP_SECRET_KEY`; Render asks for the other secrets (admin login, API keys, `APP_URL`, SMTP). The free plan has no
+saved disk: accounts and results are wiped when the evaluator sleeps after 15 minutes without visitors, and the admin
+account is re-created from `ADMIN_EMAIL` / `ADMIN_PASSWORD` when it wakes. For data that lasts, switch the
+evaluator to *Starter* and add the disk shown in `render.yaml`.
 
 **Backups.** The app copies the database to `<data dir>/backups` every 24 hours and keeps 14 copies
 (`backup_every_hours`, `backup_keep` in `config.toml`). The Customers page can make a copy now and download the

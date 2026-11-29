@@ -1,17 +1,15 @@
-# Render Blueprint: the evaluator (with a persistent disk) and Saathi, the Sahaj Bank demo website.
+# Render Blueprint: the evaluator and Saathi, the Sahaj Bank demo website, both on the free plan.
 # On render.com: New > Blueprint > pick this repository and branch. Fill in the secrets it asks for.
+# Free plan: no saved disk, so accounts and results are wiped when the service sleeps (15 minutes without
+# visitors) or redeploys. For data that lasts, use plan: starter and add
+#   disk: {name: evaluator-data, mountPath: /data, sizeGB: 1}
 services:
   - type: web
     name: safety-evaluator
     runtime: docker
-    plan: starter
+    plan: free
     region: singapore
     healthCheckPath: /_stcore/health
-    numInstances: 1
-    disk:
-      name: evaluator-data
-      mountPath: /data
-      sizeGB: 1
     envVars:
       - key: DATA_DIR
         value: /data
